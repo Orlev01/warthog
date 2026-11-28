@@ -114,7 +114,7 @@ export function DeleteSkillControl({
         <p id={bodyId} className="mt-3 text-sm text-fg-muted">
           {copy.body}
         </p>
-        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" autoFocus onClick={() => dialog.current?.close()}>
             Keep skill
           </Button>

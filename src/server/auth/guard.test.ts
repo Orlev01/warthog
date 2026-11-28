@@ -149,6 +149,25 @@ test("an expired session is rejected toward sign-in", async () => {
   }
 });
 
+test("missing and expired sessions keep a notification destination through sign-in", async () => {
+  const db = await freshDb();
+  try {
+    const { token } = await seedSession(db, fixedClock(T0));
+    const clock = fixedClock(new Date(T0.getTime() + 15 * DAY_MS));
+    for (const sessionToken of [null, token]) {
+      for (const returnTo of ["/inbox?approval=request-1", "/life-admin?tab=renewals", "/settings/security/sign-in-requests"]) {
+        const location = expectRedirect(await requireSession(sessionToken, { db, clock, returnTo }));
+        assert.equal(new URL(location, "https://app.example.test").searchParams.get("next"), returnTo);
+      }
+    }
+    for (const returnTo of ["//evil.test", "/\\evil.test", "/%2e//evil.test", "https://evil.test", "/signin?next=%2Finbox"]) {
+      assert.equal(expectRedirect(await requireSession(null, { db, clock, returnTo })), "/signin");
+    }
+  } finally {
+    await db.close();
+  }
+});
+
 // --- A valid session admits the operator --------------------------------------------
 
 test("a valid session admits the operator and carries their user id", async () => {

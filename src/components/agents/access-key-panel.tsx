@@ -171,7 +171,7 @@ function ConfirmDialog({
           (danger-solid for a revoke, as for Disconnect and removing a passkey). */}
       <h2 id={titleId} className="wh-section-title [overflow-wrap:anywhere]">{title}</h2>
       <div id={descriptionId} className="mt-3 flex flex-col gap-2 text-sm text-fg-muted">{children}</div>
-      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
         <Button autoFocus variant="secondary" onClick={close}>{keepLabel}</Button>
         <Button variant={danger ? "danger-solid" : "primary"} onClick={() => { close(); onConfirm(); }}>{confirmLabel}</Button>
       </div>

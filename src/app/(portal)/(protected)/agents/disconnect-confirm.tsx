@@ -124,7 +124,7 @@ export function AgentsScreen({ agents, disconnect, notice }: AgentsScreenProps) 
         <a ref={hintLink} href="/agents" className="font-medium text-fg underline underline-offset-4">replace it in this agent&rsquo;s Settings</a>{" "}
         instead. It keeps its permissions and history.
       </p>
-      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
         <Button autoFocus variant="secondary" onClick={() => finish(false)}>Keep connected</Button>
         <Button variant="danger-solid" onClick={() => finish(true)}>Disconnect agent</Button>
       </div>

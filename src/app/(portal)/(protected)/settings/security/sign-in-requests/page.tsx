@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import type { Metadata } from "next";
 
 import { SignInRequestsView } from "@/components/settings/sign-in-requests-view";
@@ -41,7 +42,7 @@ async function approveSignInRequestAction(id: string): Promise<SignInRequestResu
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   return buildActions(db).approve(session, typeof id === "string" ? id : "");
 }
@@ -52,7 +53,7 @@ async function denySignInRequestAction(id: string): Promise<SignInRequestResult>
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   return buildActions(db).deny(session, typeof id === "string" ? id : "");
 }
@@ -68,10 +69,10 @@ export default async function SignInRequestsPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const user = await getUserById(db, session.userId);
-  if (!user) redirect("/signin");
+  if (!user) redirect(await signInPath());
   const actions = buildActions(db);
   const requests = actions.load(session);
   const factors = await actions.factors(session);

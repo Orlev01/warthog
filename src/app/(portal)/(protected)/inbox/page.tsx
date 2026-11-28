@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { InboxView, type InboxNotice } from "@/components/inbox/inbox-view";
 import { loadConfig } from "@/server/config";
@@ -98,7 +99,7 @@ async function approveAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -116,7 +117,7 @@ async function denyAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -135,7 +136,7 @@ async function moreDetailAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   // A blank question (spaces only) is refused before anything is decided, with words that
   // say what to do, rather than the generic "couldn't complete that" (UI/UX pass
@@ -216,7 +217,7 @@ export default async function InboxPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const view = await buildActions(db).load(session, query);

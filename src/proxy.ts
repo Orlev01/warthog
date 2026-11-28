@@ -8,6 +8,7 @@ import { adminHostFromEnv, websiteFromEnv } from "./server/config";
 import { redirectTarget, routeForWebsite } from "./server/http/website";
 import { processSingleton } from "./server/seams/process-singleton";
 import type { HostClass } from "./server/metrics/names";
+import { RETURN_PATH_HEADER, returnPathFromUrl } from "./server/auth/return-path";
 
 // The original path on the admin host, forwarded to the admin layout so its chrome lights
 // the current section (a rewritten request would otherwise hydrate with another path).
@@ -78,6 +79,7 @@ export function proxy(request: NextRequest) {
   const nonce = randomBytes(24).toString("base64");
   const csp = contentSecurityPolicy(nonce, development);
   const headers = new Headers(request.headers);
+  headers.set(RETURN_PATH_HEADER, returnPathFromUrl(request.url));
   headers.set("x-nonce", nonce);
   headers.set("content-security-policy", csp);
   let response: NextResponse;

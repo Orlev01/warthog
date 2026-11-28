@@ -19,6 +19,7 @@ import { verifySession } from "./session";
 import type { Session } from "./session";
 import type { Clock } from "../seams/clock";
 import type { Db } from "../db/index";
+import { withReturnPath } from "./return-path";
 
 // Where an unauthenticated request is sent: the public sign-in page (the same target
 // the `/oauth/authorize` entry redirects to when there is no session).
@@ -35,12 +36,13 @@ export type GuardResult =
 // the cookie is absent).
 export async function requireSession(
   sessionToken: string | null,
-  deps: { db: Db; clock: Clock },
+  deps: { db: Db; clock: Clock; returnTo?: string },
 ): Promise<GuardResult> {
-  if (sessionToken == null) return { ok: false, redirectTo: SIGN_IN_PATH };
+  const redirectTo = withReturnPath(SIGN_IN_PATH, deps.returnTo);
+  if (sessionToken == null) return { ok: false, redirectTo };
 
   const session = await verifySession(deps.db, sessionToken, { clock: deps.clock });
-  if (session == null) return { ok: false, redirectTo: SIGN_IN_PATH };
+  if (session == null) return { ok: false, redirectTo };
 
   return { ok: true, session };
 }

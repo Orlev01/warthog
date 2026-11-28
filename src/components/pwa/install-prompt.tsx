@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Bell, CheckCircle2, Download, Share } from "lucide-react";
+import { Bell, Download, Share } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import { subscribeThisBrowser, type PushSubscriptionJson } from "@/components/settings/push-subscribe";
 
 // E05-S05 — Install and notification-permission prompts.
@@ -38,7 +39,7 @@ export type NotificationLike = {
 
 // A captured `beforeinstallprompt` event (Android/Chromium), as a seam.
 export type InstallEventLike = {
-  readonly prompt: () => Promise<void>;
+  readonly prompt: () => Promise<void | { outcome: "accepted" | "dismissed" }>;
   readonly userChoice?: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
@@ -56,6 +57,7 @@ export type DeviceSetup = "done" | "denied" | "unavailable" | "failed";
 
 export interface InstallPromptDeps {
   readonly userAgent: string; // navigator.userAgent — picks the platform
+  readonly maxTouchPoints?: number; // iPadOS may use a desktop-style Mac user agent
   readonly notification?: NotificationLike; // absent ⇒ notifications unsupported
   readonly installEvent?: InstallEventLike | null; // the captured Android install event
   // Optional: sets this device up for push on the person's tap (it asks for permission
@@ -70,6 +72,8 @@ export interface InstallPromptState {
   readonly platform: InstallPlatform;
   readonly notificationPermission: NotificationPermission;
   readonly deviceSetup?: DeviceSetup;
+  readonly registering: boolean;
+  readonly installState: "idle" | "prompting" | "accepted" | "dismissed" | "failed";
 }
 
 // A device set-up outcome → where it stands, in the words the prompt shows.
@@ -84,25 +88,30 @@ export interface InstallPromptController {
   getState(): InstallPromptState;
   enableNotifications(): Promise<void>; // the USER ACTION: requests permission ONCE
   promptInstall(): Promise<void>; // the USER ACTION: fires the captured install event ONCE
+  setInstallEvent(event: InstallEventLike | null): void;
 }
 
-// iOS Safari contains none of Android; Android contains none of iPhone/iPad/iPod — so
-// the detection is unambiguous. Anything else (desktop) is "other".
-function detectPlatform(userAgent: string): InstallPlatform {
-  if (/iphone|ipad|ipod/i.test(userAgent)) return "ios";
+// iPadOS can identify as a Mac when requesting desktop sites. Multi-touch distinguishes
+// that installed-web-app platform from a desktop Mac for the manual installation help.
+function detectPlatform(userAgent: string, maxTouchPoints = 0): InstallPlatform {
+  if (/iphone|ipad|ipod/i.test(userAgent) || (/macintosh/i.test(userAgent) && maxTouchPoints > 1)) return "ios";
   if (/android/i.test(userAgent)) return "android";
   return "other";
 }
 
 export function createInstallPrompt(deps: InstallPromptDeps): InstallPromptController {
-  const platform = detectPlatform(deps.userAgent);
+  const platform = detectPlatform(deps.userAgent, deps.maxTouchPoints);
   // Reflect the browser's CURRENT decision without asking for it (reading permission is
   // not a request). Absent ⇒ there is nothing to ask, so treat it as undecided.
   let notificationPermission: NotificationPermission = deps.notification?.permission ?? "default";
   let deviceSetup: DeviceSetup | undefined;
+  let registering = false;
+  let installState: InstallPromptState["installState"] = "idle";
+  let installEvent = deps.installEvent;
+  const usedInstallEvents = new WeakSet<InstallEventLike>();
 
   function getState(): InstallPromptState {
-    return { platform, notificationPermission, deviceSetup };
+    return { platform, notificationPermission, deviceSetup, registering, installState };
   }
 
   // The user action. With a device registrar it sets this device up for push (which
@@ -111,39 +120,52 @@ export function createInstallPrompt(deps: InstallPromptDeps): InstallPromptContr
   // a rejected request (e.g. outside a user gesture) leaves the decision undecided so the
   // prompt stays, rather than crashing the control.
   async function enableNotifications(): Promise<void> {
-    if (deps.registerDevice) {
-      try {
+    if (registering || deviceSetup === "done") return;
+    if (!deps.registerDevice && !deps.notification) return;
+    registering = true;
+    deps.onChange?.();
+    try {
+      if (deps.registerDevice) {
         deviceSetup = deviceSetupOf(await deps.registerDevice());
-      } catch {
-        deviceSetup = "failed";
+        notificationPermission = deps.notification?.permission ?? notificationPermission;
+      } else if (deps.notification) {
+        notificationPermission = await deps.notification.requestPermission();
       }
-      notificationPermission = deps.notification?.permission ?? notificationPermission;
+    } catch {
+      if (deps.registerDevice) deviceSetup = "failed";
+      // Permission failures leave its last known decision unchanged.
+    } finally {
+      registering = false;
       deps.onChange?.();
-      return;
     }
-    if (!deps.notification) return;
-    try {
-      notificationPermission = await deps.notification.requestPermission();
-    } catch {
-      // leave the recorded permission unchanged
-    }
-    deps.onChange?.();
   }
 
-  // The user action. With no captured install event there is nothing to fire — fail
-  // gracefully, never throw.
+  // Each browser event is single-use, including a dismissed or failed prompt. Claim it
+  // before awaiting anything so a second tap cannot launch the same ceremony twice.
   async function promptInstall(): Promise<void> {
-    const event = deps.installEvent;
-    if (!event) return;
+    const event = installEvent;
+    if (!event || usedInstallEvents.has(event)) return;
+    usedInstallEvents.add(event);
+    installState = "prompting";
+    deps.onChange?.();
     try {
-      await event.prompt();
+      const result = await event.prompt();
+      const choice = result ?? await event.userChoice;
+      if (event === installEvent) installState = choice?.outcome ?? "dismissed";
     } catch {
-      // a dismissed / unavailable prompt is not a crash
+      if (event === installEvent) installState = "failed";
     }
     deps.onChange?.();
   }
 
-  return { getState, enableNotifications, promptInstall };
+  function setInstallEvent(event: InstallEventLike | null): void {
+    if (event === installEvent) return;
+    installEvent = event;
+    installState = event && usedInstallEvents.has(event) ? "dismissed" : "idle";
+    deps.onChange?.();
+  }
+
+  return { getState, enableNotifications, promptInstall, setInstallEvent };
 }
 
 // --- the client component (a thin binding over the controller) --------------
@@ -181,12 +203,14 @@ export type RegisterPushDeviceAction = (
 // render), so nothing platform-specific renders before hydration.
 type BrowserFacts = {
   readonly userAgent: string;
+  readonly maxTouchPoints: number;
   readonly notification: NotificationLike | undefined;
   readonly standalone: boolean;
 };
 
 export interface InstallPromptProps {
   readonly userAgent?: string; // defaults to navigator.userAgent in the browser
+  readonly maxTouchPoints?: number; // defaults to navigator.maxTouchPoints after mount
   readonly notification?: NotificationLike; // defaults to the global Notification
   readonly installEvent?: InstallEventLike | null; // defaults to the captured event
   readonly standalone?: boolean; // defaults to "is the app already installed?"
@@ -213,17 +237,30 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
   // The browser is read only after mount (review fix W4.1): reading navigator.userAgent or
   // Notification during render made the server and client markup differ.
   const [browser, setBrowser] = React.useState<BrowserFacts | null>(null);
+  const [installed, setInstalled] = React.useState(false);
   React.useEffect(() => {
-    setBrowser({
+    const notification = browserNotification();
+    const updateBrowser = () => setBrowser({
       userAgent: navigator.userAgent,
-      notification: browserNotification(),
+      maxTouchPoints: navigator.maxTouchPoints,
+      notification,
       standalone: runningInstalled(),
     });
+    const onInstalled = () => { setInstalled(true); updateBrowser(); };
+    const displayMode = window.matchMedia("(display-mode: standalone)");
+    updateBrowser();
+    window.addEventListener("appinstalled", onInstalled);
+    displayMode.addEventListener("change", updateBrowser);
+    return () => {
+      window.removeEventListener("appinstalled", onInstalled);
+      displayMode.removeEventListener("change", updateBrowser);
+    };
   }, []);
 
   const userAgent = props.userAgent ?? browser?.userAgent ?? "";
+  const maxTouchPoints = props.maxTouchPoints ?? browser?.maxTouchPoints ?? 0;
   const notification = props.notification ?? browser?.notification;
-  const standalone = props.standalone ?? browser?.standalone ?? false;
+  const standalone = installed || (props.standalone ?? browser?.standalone ?? false);
   const showNotifications = props.showNotifications ?? true;
   const { registerPushDevice, vapidPublicKey } = props;
 
@@ -258,11 +295,14 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
   }, [registerPushDevice, vapidPublicKey]);
 
   const controller = React.useMemo(
-    () => createInstallPrompt({ userAgent, notification, installEvent, registerDevice, onChange: forceUpdate }),
-    [userAgent, notification, installEvent, registerDevice],
+    () => createInstallPrompt({ userAgent, maxTouchPoints, notification, installEvent, registerDevice, onChange: forceUpdate }),
+    // Install events change independently: retaining the controller preserves an in-flight
+    // notification ceremony and its confirmed result when an install event arrives.
+    [userAgent, maxTouchPoints, notification, registerDevice],
   );
+  React.useEffect(() => { controller.setInstallEvent(installEvent ?? null); }, [controller, installEvent]);
 
-  const { platform, notificationPermission, deviceSetup } = controller.getState();
+  const { platform, notificationPermission, deviceSetup, registering, installState } = controller.getState();
 
   // The notification prompt is platform-independent: it appears whenever notifications
   // are supported and the decision is still undecided (unless the page hides it), and
@@ -270,7 +310,9 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
   const showNotificationPrompt =
     showNotifications &&
     notification !== undefined &&
-    (notificationPermission === "default" || deviceSetup === "failed");
+    deviceSetup !== "done" &&
+    (notificationPermission === "default" || deviceSetup === "failed" ||
+      (notificationPermission === "granted" && registerPushDevice !== undefined));
 
   return (
     <div data-install-prompt="" className="flex flex-col gap-4">
@@ -281,28 +323,35 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
             <h2 className="text-base font-medium">Add Warthog to your Home Screen</h2>
           </div>
           <p className="text-sm text-fg-muted">
-            Tap the Share button at the bottom of the screen, then choose “Add to Home
-            Screen”. Warthog opens like an app, straight from your Home Screen.
+            Open your browser’s Share menu, then choose “Add to Home Screen”. Warthog
+            opens like an app, straight from your Home Screen.
           </p>
         </section>
       ) : null}
 
-      {platform === "android" && installEvent && !standalone ? (
+      {platform === "android" && !standalone && installState !== "accepted" ? (
         <section className="flex flex-col gap-2 rounded-card border border-line bg-surface p-4">
           <p className="text-sm text-fg-muted">
             Add Warthog to your phone so it opens like an app, straight from your Home
             Screen.
           </p>
-          <Button
+          {installEvent && (installState === "idle" || installState === "prompting") ? <Button
             type="button"
             variant="primary"
+            aria-disabled={installState === "prompting" || undefined}
+            aria-busy={installState === "prompting" || undefined}
             onClick={() => {
               void controller.promptInstall();
             }}
           >
             <Download aria-hidden={true} className="h-5 w-5 shrink-0" />
-            Install Warthog
-          </Button>
+            {installState === "prompting" ? "Opening install prompt…" : "Install Warthog"}
+          </Button> : installState === "dismissed" || installState === "failed" ? <Notice tone={installState === "failed" ? "warning" : "info"}>
+            {installState === "failed" ? "The install prompt couldn't open. " : "Installation was dismissed. "}
+            You can install Warthog from your browser’s menu when you’re ready.
+          </Notice> : <p className="text-sm text-fg-muted">
+            Open your browser’s menu and choose “Install app” or “Add to Home Screen”.
+          </p>}
         </section>
       ) : null}
 
@@ -320,27 +369,21 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
           <Button
             type="button"
             variant="primary"
+            aria-disabled={registering || undefined}
+            aria-busy={registering || undefined}
             onClick={() => {
               void controller.enableNotifications();
             }}
           >
-            Turn on notifications
+            {registering ? "Setting up notifications…" : notificationPermission === "granted" ? "Set up notifications" : "Turn on notifications"}
           </Button>
         </section>
       ) : null}
 
       {showNotifications && deviceSetup !== undefined ? (
-        <p
-          role={deviceSetup === "done" ? "status" : "alert"}
-          className="flex items-start gap-2 text-sm text-fg"
-        >
-          {deviceSetup === "done" ? (
-            <CheckCircle2 aria-hidden={true} className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-          ) : (
-            <AlertTriangle aria-hidden={true} className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          )}
+        <Notice tone={deviceSetup === "done" ? "success" : "error"}>
           {DEVICE_SETUP_COPY[deviceSetup]}
-        </p>
+        </Notice>
       ) : null}
     </div>
   );

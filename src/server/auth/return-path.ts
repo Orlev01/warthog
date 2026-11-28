@@ -20,6 +20,18 @@
 
 export const DEFAULT_RETURN_PATH = "/home";
 
+// Set from the request URL by proxy.ts, overwriting any caller-supplied value.
+// Server layouts cannot otherwise read their current pathname and query.
+export const RETURN_PATH_HEADER = "x-warthog-return-path";
+
+export function returnPathFromUrl(raw: string): string {
+  const url = new URL(raw);
+  // Next adds this transport key to client navigation; it is not part of the
+  // member's destination and must not survive a fresh sign-in/document load.
+  if (url.searchParams.has("_rsc")) url.searchParams.delete("_rsc");
+  return safeReturnPath(`${url.pathname}${url.search}`);
+}
+
 const MAX_RETURN_PATH_LENGTH = 2048;
 const PLACEHOLDER_ORIGIN = "https://return-path.invalid";
 

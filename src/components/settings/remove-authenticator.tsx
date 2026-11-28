@@ -114,14 +114,14 @@ export function RemoveAuthenticatorControl({
                 </a>
               </li>
             </ul>
-            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
               <Button type="button" variant="secondary" autoFocus onClick={() => dialog.current?.close()}>
                 Close
               </Button>
             </div>
           </>
         ) : (
-          <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" autoFocus onClick={() => dialog.current?.close()}>
               Keep authenticator app
             </Button>

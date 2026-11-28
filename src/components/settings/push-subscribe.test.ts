@@ -124,3 +124,60 @@ test("endpointFingerprint is a stable SHA-256 hex digest that never contains the
   assert.equal(a, await endpointFingerprint("https://push.example/abc"));
   assert.notEqual(a, await endpointFingerprint("https://push.example/abd"));
 });
+
+test("a worker that never activates returns a retryable failure without subscribing later", async () => {
+  const order: string[] = [];
+  let timeout!: () => void;
+  let scheduled!: () => void;
+  const timerScheduled = new Promise<void>((resolve) => { scheduled = resolve; });
+  let subscriptions = 0;
+  const registration = { pushManager: {
+    getSubscription: async () => { subscriptions++; return fakeSubscription("https://push.example/late"); },
+    subscribe: async () => { assert.fail("must not subscribe after timeout"); },
+  } };
+  let activate!: (value: typeof registration) => void;
+  const ready = new Promise<typeof registration>((resolve) => { activate = resolve; });
+  const cleared: unknown[] = [];
+  const result = subscribeThisBrowser({
+    notification: { requestPermission: async () => { order.push("permission"); return "granted"; } },
+    container: { register: async () => { order.push("register"); }, ready },
+    vapidPublicKey: KEY,
+    timers: {
+      setTimeout: (callback, delay) => {
+        order.push("timeout");
+        assert.equal(delay, 15_000);
+        timeout = callback;
+        scheduled();
+        return "activation-timer";
+      },
+      clearTimeout: (handle) => { cleared.push(handle); },
+    },
+  });
+  assert.deepEqual(order, ["permission"], "permission starts synchronously in the user gesture");
+  await timerScheduled;
+  assert.deepEqual(order, ["permission", "register", "timeout"]);
+  timeout();
+  assert.deepEqual(await result, { ok: false, reason: "register_failed" });
+  assert.deepEqual(cleared, ["activation-timer"]);
+  activate(registration);
+  await Promise.resolve();
+  assert.equal(subscriptions, 0, "late activation cannot silently resume the timed-out attempt");
+});
+
+test("successful activation clears the activation deadline", async () => {
+  const cleared: unknown[] = [];
+  const outcome = await subscribeThisBrowser({
+    notification: fakeNotification("granted").notification,
+    container: {
+      register: async () => {},
+      ready: Promise.resolve({ pushManager: {
+        getSubscription: async () => fakeSubscription("https://push.example/ready"),
+        subscribe: async () => { assert.fail("existing subscription should be reused"); },
+      } }),
+    },
+    vapidPublicKey: KEY,
+    timers: { setTimeout: () => "ready-timer", clearTimeout: (handle) => { cleared.push(handle); } },
+  });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(cleared, ["ready-timer"]);
+});

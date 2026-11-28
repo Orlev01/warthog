@@ -192,7 +192,7 @@ export function SignInRequestDecision({
             />
           </div>
         ) : null}
-        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" autoFocus aria-disabled={state.busy || undefined} onClick={() => close(approveDialog)}>
             Cancel
           </Button>
@@ -217,7 +217,7 @@ export function SignInRequestDecision({
           <p>If you didn&apos;t try to sign in, someone may be able to read your email. Change your email password.</p>
         </div>
         {state.error ? <Notice tone="error" className="mt-4">{state.error}</Notice> : null}
-        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" autoFocus aria-disabled={state.busy || undefined} onClick={() => close(denyDialog)}>
             Keep request
           </Button>
