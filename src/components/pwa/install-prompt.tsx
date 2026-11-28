@@ -5,7 +5,7 @@ import { Bell, Download, Share } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { subscribeThisBrowser, type PushSubscriptionJson } from "@/components/settings/push-subscribe";
+import { readCurrentPushFingerprint, subscribeThisBrowser, type PushSubscriptionJson } from "@/components/settings/push-subscribe";
 
 // E05-S05 — Install and notification-permission prompts.
 //
@@ -221,6 +221,12 @@ export interface InstallPromptProps {
   // action (with the public VAPID key), instead of only asking for permission.
   readonly registerPushDevice?: RegisterPushDeviceAction;
   readonly vapidPublicKey?: string;
+  // The server supplies only hashes of this member's active registrations, never
+  // push endpoints or keys. Match them against this browser before hiding setup.
+  readonly registeredPushFingerprints?: readonly string[];
+  // Browser-fact seam for render tests; otherwise read after mount. Null means no
+  // readable subscription, while undefined means the browser check has not finished.
+  readonly currentPushFingerprint?: string | null;
 }
 
 // Plain words for each device set-up outcome (the Settings → Notifications copy).
@@ -264,6 +270,37 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
   const showNotifications = props.showNotifications ?? true;
   const { registerPushDevice, vapidPublicKey } = props;
 
+  const [pushFingerprint, setPushFingerprint] = React.useState<string | null>();
+  React.useEffect(() => {
+    if (!showNotifications || !notification || props.currentPushFingerprint !== undefined) return;
+    let revision = 0;
+    let disposed = false;
+    async function refresh(): Promise<void> {
+      const attempt = ++revision;
+      if (notification?.permission !== "granted") {
+        setPushFingerprint(null);
+        return;
+      }
+      const fingerprint = await readCurrentPushFingerprint("serviceWorker" in navigator ? navigator.serviceWorker : undefined);
+      if (!disposed && attempt === revision) setPushFingerprint(fingerprint);
+    }
+    const onVisible = () => {
+      if (!document.hidden) {
+        forceUpdate(); // Read the browser's current permission after settings changes.
+        void refresh();
+      }
+    };
+    void refresh();
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [showNotifications, props.currentPushFingerprint, notification]);
+  const currentPushFingerprint = props.currentPushFingerprint !== undefined ? props.currentPushFingerprint : pushFingerprint;
+
   // The captured Android install event: an injected prop wins (including an explicit
   // null); otherwise we capture `beforeinstallprompt` ourselves. Capturing never fires
   // the prompt — it only keeps the event so the person's click can fire it later.
@@ -302,7 +339,13 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
   );
   React.useEffect(() => { controller.setInstallEvent(installEvent ?? null); }, [controller, installEvent]);
 
-  const { platform, notificationPermission, deviceSetup, registering, installState } = controller.getState();
+  const state = controller.getState();
+  const { platform, deviceSetup, registering, installState } = state;
+  const notificationPermission = notification?.permission ?? state.notificationPermission;
+  const deviceRegistered = notificationPermission === "granted" && currentPushFingerprint != null &&
+    props.registeredPushFingerprints?.includes(currentPushFingerprint) === true;
+  const checkingRegistration = notificationPermission === "granted" && currentPushFingerprint === undefined &&
+    (props.registeredPushFingerprints?.length ?? 0) > 0;
 
   // The notification prompt is platform-independent: it appears whenever notifications
   // are supported and the decision is still undecided (unless the page hides it), and
@@ -310,12 +353,13 @@ export function InstallPrompt(props: InstallPromptProps): React.ReactElement {
   const showNotificationPrompt =
     showNotifications &&
     notification !== undefined &&
+    !deviceRegistered && !checkingRegistration &&
     deviceSetup !== "done" &&
     (notificationPermission === "default" || deviceSetup === "failed" ||
       (notificationPermission === "granted" && registerPushDevice !== undefined));
 
   return (
-    <div data-install-prompt="" className="flex flex-col gap-4">
+    <div data-install-prompt="" className="flex flex-col gap-4 empty:hidden">
       {platform === "ios" && !standalone ? (
         <section className="flex flex-col gap-2 rounded-card border border-line bg-surface p-4">
           <div className="flex items-center gap-2 text-fg">

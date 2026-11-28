@@ -6,6 +6,7 @@ import * as React from "react";
 import { join } from "node:path";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { connectorNotice, connectorsReturnUrl as backTo } from "./notices";
 
@@ -116,7 +117,7 @@ async function connectAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const connectorId = formValue(formData, "connectorId");
   const config = loadConfig();
@@ -149,7 +150,7 @@ async function connectAction(formData: FormData): Promise<void> {
 async function reconnectAction(formData:FormData):Promise<void> {
   "use server";
   const db=await getServerDb(),session=await resolveSession(db);
-  if(!session) redirect("/signin");
+  if(!session) redirect(await signInPath());
   const id=formValue(formData,"connectionId");
   const {getConnectionById}=await import("@/server/db/connections");
   const connection=await getConnectionById(db,session.userId,id);
@@ -167,7 +168,7 @@ async function disconnectAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const connectionId = formValue(formData, "connectionId");
   const config = loadConfig();
@@ -196,7 +197,7 @@ async function renameAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let notice = "renamed";
   try {
@@ -223,7 +224,7 @@ async function defaultForAgentsAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const on = formData.get("on") != null;
   let notice = on ? "default-on" : "default-off";
@@ -250,7 +251,7 @@ async function requestAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   // The ask-to-join control on a gated Google entry carries its connector id (and no name);
   // the "Request a service" form carries the typed name. Each goes to its own action — the
@@ -289,7 +290,7 @@ export default async function ConnectorsPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const data = await buildActions(db, config).load(session, {

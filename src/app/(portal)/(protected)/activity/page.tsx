@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 
 import { ActivityView } from "@/components/activity/activity-view";
@@ -108,7 +109,7 @@ async function disputeEntryAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const config = loadConfig();
   const seq = Number(formData.get("seq"));
@@ -139,7 +140,7 @@ async function undoEntryAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const config = loadConfig();
   const seq = Number(formData.get("seq"));
@@ -172,7 +173,7 @@ export default async function ActivityPage({
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const view = await buildActions(db, config).load(session, params);

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 
 import { loadConfig } from "@/server/config";
@@ -57,7 +58,7 @@ export default async function CardsPage({
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   // The KeyWrapper (local AES outside production, Key Vault in production) lets the

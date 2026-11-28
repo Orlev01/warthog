@@ -3,6 +3,7 @@ import { getAgentDefaults } from "@/server/db/agent-defaults";
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 
 import { getServerDb } from "@/server/db/server";
@@ -55,7 +56,7 @@ export default async function AccessKeyPage({
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   // The platform the key is for — carried from the connect page's link when present (e.g.

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { PageNotice } from "@/components/ui/notice";
 
@@ -72,7 +73,7 @@ async function setCurrencyAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const raw = formData.get("account-currency");
   const currency = typeof raw === "string" ? raw : "";
@@ -112,7 +113,7 @@ export default async function SpendingPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const data = await buildActions(db).load(session);

@@ -45,6 +45,24 @@ test("release ends a reservation once its submission has settled, but never mid-
   await running;
 });
 
+test("submission activity blocks lifecycle refresh synchronously and ends only when settled", async () => {
+  const activity: boolean[] = [];
+  const guard = createFormSubmissionGuard((reserved) => activity.push(reserved));
+  guard.reserve();
+  guard.reserve();
+  assert.deepEqual(activity, [true], "activity starts before React renders pending feedback");
+  const response = Promise.withResolvers<void>();
+  const running = guard.run(async () => { await response.promise; }, new FormData());
+  guard.release();
+  assert.deepEqual(activity, [true], "the in-flight action stays protected");
+  response.resolve();
+  await running;
+  assert.deepEqual(activity, [true, false]);
+  guard.reserve();
+  guard.release();
+  assert.deepEqual(activity, [true, false, true, false], "a cancelled submission releases activity too");
+});
+
 test("FormSubmit is a live submit button with its idle label, never natively disabled for pending", () => {
   const markup = renderToStaticMarkup(<FormSubmit pendingLabel="Saving…">Save defaults</FormSubmit>);
   assert.match(markup, /^<button[^>]*type="submit"/);

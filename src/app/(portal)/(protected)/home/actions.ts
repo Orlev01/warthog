@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { activityEvidence } from "@/domain/activity/evidence";
 import { BUILT_IN, type Catalogue } from "@/domain/life-admin/catalogue";
 // E18-S08 — Home page loader (the injectable seam the thin `page.tsx` loader
@@ -40,6 +41,7 @@ import type {
 } from "@/components/home/dashboard-view";
 import { getUserById } from "@/server/db/users";
 import { listIdentityFields } from "@/server/db/identity-fields";
+import { listSubscriptions } from "@/server/db/push-subscriptions";
 import { loadSetupChecklist } from "@/server/home/checklist-data";
 import { loadProfileBuild } from "@/server/home/profile-build";
 import { loadHomeMetrics, type HomeAgentSpend } from "@/server/home/page-data";
@@ -200,10 +202,17 @@ export function createHomeActions(deps: HomeActionsDeps): HomeActions {
     // only under THIS person's DEK, so the greeting can never name another account.
     let personName = localPart;
     let timeZone: string | undefined;
+    let registeredPushFingerprints: string[] = [];
     if (user && keyWrapper) {
       const dek = await keyWrapper.unwrap(user.wrappedDek);
       timeZone = await timeZoneFor(db, user.id, dek);
       const fields = await listIdentityFields(db, user.id, dek);
+      // The same active, member-scoped subscription store used by notification settings.
+      // Only SHA-256 fingerprints cross into client props, matching the browser helper.
+      if (clock) {
+        const devices = await listSubscriptions(db, user.id, dek, clock);
+        registeredPushFingerprints = devices.map((device) => createHash("sha256").update(device.endpoint).digest("hex"));
+      }
       const preferred = fields.find((field) => field.kind === "preferred_name")?.value.trim();
       const firstName = fields.find((field) => field.kind === "name")?.value.trim().split(/\s+/)[0];
       personName = preferred || firstName || localPart;
@@ -215,6 +224,7 @@ export function createHomeActions(deps: HomeActionsDeps): HomeActions {
     if (!keyWrapper || !clock) {
       return {
         personName,
+        registeredPushFingerprints,
         checklist: computeSetupChecklist({}),
         pendingApprovals: 0,
         activity: [],
@@ -248,6 +258,7 @@ export function createHomeActions(deps: HomeActionsDeps): HomeActions {
 
     return {
       personName,
+      registeredPushFingerprints,
       checklist,
       ...(profileBuild ? { profileBuild } : {}),
       pendingApprovals: metrics.pendingApprovals,

@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
-import { InboxView, type InboxNotice } from "@/components/inbox/inbox-view";
+import type { InboxNotice } from "@/components/inbox/inbox-view";
+import { InboxLiveView } from "@/components/inbox/inbox-live-view";
 import { loadConfig } from "@/server/config";
 import { getServerDb } from "@/server/db/server";
 import { selectKeyWrapper } from "@/server/crypto/key-wrapper";
@@ -14,6 +15,7 @@ import type { Db } from "@/server/db/index";
 import { createAgentExecutors } from "@/server/mcp/compose";
 import { getProcessCatalogue } from "@/server/connectors/catalogue";
 import { createInboxActions, inboxQueryFrom, type ActionResult } from "./actions";
+import { readInboxRefresh, type InboxRefreshResult } from "./refresh";
 
 // E12-S13 — Inbox page (the thin protected-page loader + decision wiring).
 //
@@ -73,6 +75,15 @@ function buildActions(db: Db) {
     // Requests name a connected service as the catalogue does ("Gmail"), never by its id.
     serviceName: (connectorId) => getProcessCatalogue().get(connectorId)?.name,
   });
+}
+
+async function refreshInboxAction(search: string): Promise<InboxRefreshResult> {
+  "use server";
+  const db = await getServerDb();
+  return readInboxRefresh({
+    session: () => resolveSession(db),
+    load: (session, query) => buildActions(db).load(session, query),
+  }, search);
 }
 
 // Map a decision outcome (or a thrown error) to a stable notice code the page turns into
@@ -222,8 +233,9 @@ export default async function InboxPage({
 
   const view = await buildActions(db).load(session, query);
   return (
-    <InboxView
+    <InboxLiveView
       {...view}
+      refreshInbox={refreshInboxAction}
       initialView={query.initialView}
       focusApproval={query.focusApproval}
       notice={notice}

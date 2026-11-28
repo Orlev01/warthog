@@ -150,6 +150,9 @@ export interface InboxLoadOptions {
   readonly outcome?: string;
   readonly agent?: string;
   readonly focusApproval?: string;
+  // Background responses may wait behind an unfinished draft. They must not
+  // suppress notification fallback before the person has viewed the requests.
+  readonly markOpened?: boolean;
 }
 
 // The inbox query: the validated tab plus the raw filters and opened approval `load`
@@ -813,8 +816,10 @@ export function createInboxActions(deps: InboxActionsDeps): InboxActions {
     for (const connection of connections) perService.set(connection.connectorId, (perService.get(connection.connectorId) ?? 0) + 1);
     const shared: SharedServices = new Set([...perService].filter(([, count]) => count > 1).map(([connectorId]) => connectorId));
 
-    for (const request of inbox.pending) {
-      await markOpened(db, { id: request.id, userId: session.userId }, clock);
+    if (options.markOpened !== false) {
+      for (const request of inbox.pending) {
+        await markOpened(db, { id: request.id, userId: session.userId }, clock);
+      }
     }
 
     const now = clock.now();

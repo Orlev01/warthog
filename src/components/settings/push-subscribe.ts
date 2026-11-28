@@ -116,3 +116,17 @@ export async function endpointFingerprint(endpoint: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+// Inspect an existing subscription only. Registration and permission requests remain
+// explicit user actions; in particular, this must not recreate a removed device.
+export async function readCurrentPushFingerprint(container?: {
+  getRegistration(): Promise<{ pushManager: { getSubscription(): Promise<{ endpoint: string } | null> } } | undefined>;
+}): Promise<string | null> {
+  try {
+    const registration = await container?.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    return subscription ? await endpointFingerprint(subscription.endpoint) : null;
+  } catch {
+    return null;
+  }
+}

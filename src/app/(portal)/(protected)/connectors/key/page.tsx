@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getServerDb } from "@/server/db/server";
@@ -40,7 +41,7 @@ async function signedIn() {
   const session = token
     ? await verifySession(db, token, { clock: systemClock })
     : null;
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   return { db, session };
 }
 async function save(form: FormData) {
@@ -68,7 +69,7 @@ async function save(form: FormData) {
   const entry = getProcessCatalogue().get(input.connectorId);
   if (!entry || !["api_key", "basic"].includes(entry.auth_kind)) notFound();
   const user = await getUserById(db, session.userId);
-  if (!user) redirect("/signin");
+  if (!user) redirect(await signInPath());
   const config = loadConfig();
   const dek = await selectKeyWrapper({
     nodeEnv: config.nodeEnv,

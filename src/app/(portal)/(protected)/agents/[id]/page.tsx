@@ -16,6 +16,7 @@ import {
 import * as React from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 
 import { getServerDb } from "@/server/db/server";
@@ -84,7 +85,7 @@ async function savePermissions(
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   try {
     const config = loadConfig();
@@ -163,7 +164,7 @@ async function renameAgentAction(agentId: string, formData: FormData): Promise<v
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let result: RenameResult | null = null;
   try {
@@ -236,7 +237,7 @@ export default async function AgentPermissionsPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   // The KeyWrapper (local AES outside production, Key Vault in production) unwraps the

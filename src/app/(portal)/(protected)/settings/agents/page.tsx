@@ -2,6 +2,7 @@ import * as React from "react";
 import { CONNECTION_PRESETS } from "@/domain/permissions/connection-choices";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { getServerDb } from "@/server/db/server";
 import { withTransaction } from "@/server/db/index";
@@ -38,7 +39,7 @@ async function signedIn() {
   const session = token
     ? await verifySession(db, token, { clock: systemClock })
     : null;
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   return { db, session };
 }
 async function save(form: FormData) {
@@ -51,7 +52,7 @@ async function save(form: FormData) {
   if (!parsed.success) redirect("/settings/agents?notice=invalid");
   const config = loadConfig();
   const user = await getUserById(db, session.userId);
-  if (!user) redirect("/signin");
+  if (!user) redirect(await signInPath());
   const dek = await selectKeyWrapper({
     nodeEnv: config.nodeEnv,
     localKek: config.devKek,

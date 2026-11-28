@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { PageNotice } from "@/components/ui/notice";
 
@@ -81,7 +82,7 @@ async function createAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -100,7 +101,7 @@ async function updateAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -122,7 +123,7 @@ async function pauseAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -140,7 +141,7 @@ async function deleteAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -160,7 +161,7 @@ async function saveApprovalExpiryAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -192,7 +193,7 @@ export default async function RulesPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const view = await buildActions(db).load(session);

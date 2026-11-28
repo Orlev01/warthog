@@ -145,6 +145,7 @@ export type DashboardViewProps = {
   // the running app): the register-this-device server action and the PUBLIC VAPID key.
   registerPushDevice?: RegisterPushDeviceAction;
   vapidPublicKey?: string;
+  registeredPushFingerprints?: readonly string[];
   // Blocked, failed or disputed activity in the last 24 hours, linking to it.
   attention?: { count: number; href: string };
   // The agents a recent account recovery kept, for the person to review, and the page's
@@ -228,6 +229,7 @@ function SetupPanel({
   profileBuild,
   registerPushDevice,
   vapidPublicKey,
+  registeredPushFingerprints,
 }: {
   checklist: ReadonlyArray<SetupChecklistItem>;
   completed: number;
@@ -235,6 +237,7 @@ function SetupPanel({
   profileBuild?: ProfileBuildView | null;
   registerPushDevice?: RegisterPushDeviceAction;
   vapidPublicKey?: string;
+  registeredPushFingerprints?: readonly string[];
 }) {
   return (
     <WorkspacePanel
@@ -259,7 +262,7 @@ function SetupPanel({
         )}
         {profileBuild ? <ProfileBuildBlock view={profileBuild} /> : null}
         <SetupChecklist items={checklist} />
-        <InstallPrompt registerPushDevice={registerPushDevice} vapidPublicKey={vapidPublicKey} />
+        <InstallPrompt registerPushDevice={registerPushDevice} vapidPublicKey={vapidPublicKey} registeredPushFingerprints={registeredPushFingerprints} />
       </div>
     </WorkspacePanel>
   );
@@ -552,6 +555,7 @@ export function DashboardView({
   toCheck,
   registerPushDevice,
   vapidPublicKey,
+  registeredPushFingerprints,
   attention,
   recoveryReview,
   dismissRecoveryReview,
@@ -582,8 +586,9 @@ export function DashboardView({
           profileBuild={profileBuild}
           registerPushDevice={registerPushDevice}
           vapidPublicKey={vapidPublicKey}
+          registeredPushFingerprints={registeredPushFingerprints}
         />
-      ) : null}
+      ) : <InstallPrompt registerPushDevice={registerPushDevice} vapidPublicKey={vapidPublicKey} registeredPushFingerprints={registeredPushFingerprints} />}
       {hasAgents ? (
         <div className="wh-dashboard-grid">
           <div className="wh-dashboard-column">

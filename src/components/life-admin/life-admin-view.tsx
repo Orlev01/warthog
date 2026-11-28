@@ -12,6 +12,7 @@ import { BillsView, paymentSourceLabels } from "./bills-view";
 import { HistoryView } from "./history-view";
 import { PaymentSourcesProvider } from "./record-forms";
 import { addFormRedirect, shownLifeAdminAddress } from "./tab-address";
+import { recordAnchorId } from "./record-anchor";
 import type {
   BillsGrouping,
   CategoryStateView,
@@ -115,22 +116,22 @@ export type LifeAdminViewProps = RecordActions & {
 
 export { nextTabIndex } from "@/components/ui/view-tabs";
 
-// A `#record-<id>` link (reminder notifications, older bookmarks, coming back from an edit) lands
+// A `?record=<id>` reminder or legacy `#record-<id>` link (bookmarks, coming back from an edit) lands
 // on its row in the tab shown — the row carrying the anchor, else the same record's row on that
 // tab (`data-record`: on Upcoming or Bills, a record that lives on Records): a row inside a closed
 // disclosure is opened first, and one that tab doesn't show (a booking, something finished, the
 // filters leave it out, or its category is hidden) goes to the item's own page instead.
 function useRecordAnchor() {
   React.useEffect(() => {
-    const match = /^#record-([0-9a-f-]{36})$/i.exec(window.location.hash);
-    if (!match) return;
+    const recordId = recordAnchorId(window.location.search, window.location.hash);
+    if (!recordId) return;
     const shown = (element: HTMLElement | null) => (element && !element.closest('[role="tabpanel"][hidden]') ? element : null);
     const row =
-      shown(document.getElementById(`record-${match[1]}`)) ??
-      [...document.querySelectorAll<HTMLElement>(`[data-record="${match[1]}"]`)].find((element) => shown(element)) ??
+      shown(document.getElementById(`record-${recordId}`)) ??
+      [...document.querySelectorAll<HTMLElement>(`[data-record="${recordId}"]`)].find((element) => shown(element)) ??
       null;
     if (!row) {
-      const item = `/life-admin/items/${match[1]!.toLowerCase()}`;
+      const item = `/life-admin/items/${recordId}`;
       // Not when the person just came back from that item's page: it would send them straight back.
       let fromItem = false;
       try {

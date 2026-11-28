@@ -11,10 +11,28 @@ import { AgentScope, SKILL_CONTROL, type SkillAgent } from "./agent-scope";
 import { createPackageOperation } from "./package-operation";
 import { savePackageAction, deletePackageAction, downloadPackageAction, saveSkillAccessAction } from "@/app/(portal)/(protected)/skills/library-actions";
 
-// The editor's header (title + close) and footer (the primary action) stay pinned to the
-// dialog's edges, so on a phone (keyboard up, landscape) neither scrolls out of reach.
-export const EDITOR_HEADER = "sticky -top-4 z-10 -mx-4 -mt-4 sm:-top-6 flex items-start justify-between gap-4 border-b border-line bg-surface px-4 pt-4 pb-3 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-6 sm:pb-4";
-export const EDITOR_FOOTER = "sticky -bottom-4 z-10 -mx-4 -mb-4 sm:-bottom-6 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6";
+// Pin the header/footer only when their measured heights leave room to work. In short
+// viewports or with long descriptions, the whole editor scrolls in reading order instead.
+// SkillDialog owns the inherited variable, shared by package and built-in skill editors.
+export const EDITOR_HEADER = "wh-editor-header [position:var(--editor-chrome-position,static)] -top-4 z-10 -mx-4 -mt-4 sm:-top-6 flex items-start justify-between gap-4 border-b border-line bg-surface px-4 pt-4 pb-3 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-6 sm:pb-4";
+export const EDITOR_FOOTER = "wh-editor-footer [position:var(--editor-chrome-position,static)] -bottom-4 z-10 -mx-4 -mb-4 sm:-bottom-6 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6";
+
+// A keyboard can shrink only the visual viewport, leaving 100dvh and height media queries
+// unchanged. Its offsets are relative to the layout viewport used by a fixed dialog.
+// During pinch zoom, leave positioning to the browser so the person can pan freely.
+export function editorViewportInsets(viewport: { height: number; offsetTop: number; scale: number } | null, layoutHeight: number) {
+  if (!viewport || viewport.scale !== 1 || viewport.height <= 0) return null;
+  return {
+    top: Math.max(0, viewport.offsetTop),
+    height: viewport.height,
+    bottom: Math.max(0, layoutHeight - viewport.offsetTop - viewport.height),
+  };
+}
+
+export function canPinEditorChrome(availableHeight: number, headerHeight: number, footerHeight: number): boolean {
+  // Always retain at least half the dialog, and 192px, for its editable content.
+  return availableHeight - headerHeight - footerHeight >= Math.max(192, availableHeight / 2);
+}
 
 // The editor's views (Preview, Edit, Agent access): pressed buttons, one at a time.
 export function EditorViews<Mode extends string>({ label, mode, views, onChange }: {
@@ -119,8 +137,8 @@ export function PackageEditor({ draft, agents, skills, onClose, onSaved, onDupli
     dialog?.addEventListener("cancel", handle);
     return () => dialog?.removeEventListener("cancel", handle);
   });
-  // On a phone (keyboard up, landscape) the dialog scrolls; its header (title + close) and
-  // footer (the primary action) stay pinned to its edges so neither scrolls out of reach.
+  // The dialog adapts its visible height and only pins the header/footer when they fit;
+  // no content or action is removed on a short screen.
   return <div id={uid} className="flex min-w-0 flex-col gap-5">
     <header className={EDITOR_HEADER}>
       <div className="min-w-0"><p className="mb-1 text-sm text-fg-muted">{stored ? "Your library" : "Review before adding"} · {draft.kind === "plugin" ? "Plugin" : "Skill"}</p>
@@ -180,8 +198,8 @@ export function PackageEditor({ draft, agents, skills, onClose, onSaved, onDupli
 }
 
 // The editor dialog shared by the person's packages and Warthog's skills: a native modal inside
-// the safe area on notched phones (as the passkey dialog is), never taller than the visible
-// viewport. `children` gets the dismiss function, which closes it while mounted.
+// the safe area on notched phones. It follows keyboard-driven visual viewport changes,
+// without overriding pinch zoom. `children` gets the dismiss function while still mounted.
 export function SkillDialog({ labelledBy, onClose, children }: {
   labelledBy: string; onClose: () => void; children: (dismiss: () => void) => React.ReactNode;
 }) {
@@ -190,7 +208,39 @@ export function SkillDialog({ labelledBy, onClose, children }: {
     const dialog = ref.current;
     if (!dialog) return;
     dialog.showModal();
-    return () => { if (dialog.open) dialog.close(); };
+    const viewport = window.visualViewport ?? null;
+    const header = dialog.querySelector<HTMLElement>(".wh-editor-header");
+    const footer = dialog.querySelector<HTMLElement>(".wh-editor-footer");
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const insets = editorViewportInsets(viewport, window.innerHeight);
+      for (const key of ["top", "height", "bottom"] as const) {
+        const property = `--editor-viewport-${key}`;
+        if (insets) dialog.style.setProperty(property, `${insets[key]}px`);
+        else dialog.style.removeProperty(property);
+      }
+      const zoomed = viewport !== null && viewport.scale !== 1;
+      const pin = !zoomed && canPinEditorChrome(dialog.clientHeight, header?.offsetHeight ?? 0, footer?.offsetHeight ?? 0);
+      dialog.style.setProperty("--editor-chrome-position", pin ? "sticky" : "static");
+    };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(dialog);
+    if (header) observer?.observe(header);
+    if (footer) observer?.observe(footer);
+    window.addEventListener("resize", schedule);
+    viewport?.addEventListener("resize", schedule);
+    viewport?.addEventListener("scroll", schedule);
+    update();
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedule);
+      viewport?.removeEventListener("resize", schedule);
+      viewport?.removeEventListener("scroll", schedule);
+      observer?.disconnect();
+      if (dialog.open) dialog.close();
+    };
   }, []);
   const dismiss = () => {
     // Close while mounted. The library restores its captured initiating control
@@ -199,7 +249,7 @@ export function SkillDialog({ labelledBy, onClose, children }: {
     if (ref.current?.open) ref.current.close();
     onClose();
   };
-  return <dialog ref={ref} aria-labelledby={labelledBy} className="top-[env(safe-area-inset-top)] right-[env(safe-area-inset-right)] bottom-[env(safe-area-inset-bottom)] left-[env(safe-area-inset-left)] m-auto max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%-2rem-env(safe-area-inset-left)-env(safe-area-inset-right))] max-w-5xl overflow-y-auto rounded-panel border border-line bg-surface p-4 text-fg shadow-xl sm:p-6">
+  return <dialog ref={ref} aria-labelledby={labelledBy} className="fixed top-[calc(var(--editor-viewport-top,0px)+env(safe-area-inset-top))] right-[env(safe-area-inset-right)] bottom-[calc(var(--editor-viewport-bottom,0px)+env(safe-area-inset-bottom))] left-[env(safe-area-inset-left)] m-auto max-h-[calc(var(--editor-viewport-height,100dvh)-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%-2rem-env(safe-area-inset-left)-env(safe-area-inset-right))] max-w-5xl overflow-y-auto rounded-panel border border-line bg-surface p-4 text-fg shadow-xl sm:p-6">
     {children(dismiss)}
   </dialog>;
 }

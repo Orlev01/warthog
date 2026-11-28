@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 
 import { loadConfig } from "@/server/config";
@@ -109,7 +110,7 @@ async function answerSuggestion(
   answer: (actions: IdentityActions, session: Session, input: { id: string }) => Promise<{ ok: boolean; reason?: string }>,
 ): Promise<never> {
   const request = await requestIdentityActions();
-  if (!request) redirect("/signin");
+  if (!request) redirect(await signInPath());
   const raw = formData.get("id");
   const input = { id: typeof raw === "string" ? raw : "" };
   const result = await reportRefusals(() => answer(request.actions, request.session, input));
@@ -158,7 +159,7 @@ export default async function VaultPage({
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   // The KeyWrapper (local AES outside production, Key Vault in production) lets the

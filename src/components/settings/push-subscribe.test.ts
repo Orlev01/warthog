@@ -14,7 +14,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { subscribeThisBrowser, endpointFingerprint } from "./push-subscribe";
+import { subscribeThisBrowser, endpointFingerprint, readCurrentPushFingerprint } from "./push-subscribe";
 
 type FakeSub = { endpoint: string; toJSON(): { endpoint: string; keys: { p256dh: string; auth: string } } };
 
@@ -180,4 +180,27 @@ test("successful activation clears the activation deadline", async () => {
   });
   assert.equal(outcome.ok, true);
   assert.deepEqual(cleared, ["ready-timer"]);
+});
+
+test("reading this browser's registration exposes only its fingerprint and never subscribes", async () => {
+  const endpoint = "https://push.example/current-device";
+  let writes = 0;
+  const container = {
+    register: async () => { writes++; },
+    getRegistration: async () => ({ pushManager: {
+      getSubscription: async () => ({ endpoint }),
+      subscribe: async () => { writes++; },
+    } }),
+  };
+  const fingerprint = await readCurrentPushFingerprint(container);
+  assert.equal(fingerprint, await endpointFingerprint(endpoint));
+  assert.match(fingerprint!, /^[a-f0-9]{64}$/);
+  assert.equal(writes, 0);
+});
+
+test("a missing or unreadable browser subscription is not reported as registered", async () => {
+  assert.equal(await readCurrentPushFingerprint(undefined), null);
+  assert.equal(await readCurrentPushFingerprint({ getRegistration: async () => undefined }), null);
+  assert.equal(await readCurrentPushFingerprint({ getRegistration: async () => ({ pushManager: { getSubscription: async () => null } }) }), null);
+  assert.equal(await readCurrentPushFingerprint({ getRegistration: async () => { throw new Error("unavailable"); } }), null);
 });

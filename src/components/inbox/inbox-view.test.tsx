@@ -1156,6 +1156,7 @@ test("W4.2: with no opened approval there is no notice and nothing is marked", (
 test("W4.2: focusApprovalElement scrolls the request into view and moves focus to it", () => {
   const calls: string[] = [];
   const element = {
+    closest: () => null,
     scrollIntoView: (options?: ScrollIntoViewOptions) => calls.push(`scroll:${options?.block}`),
     focus: (options?: FocusOptions) => calls.push(`focus:${options?.preventScroll}`),
   };
@@ -1165,6 +1166,25 @@ test("W4.2: focusApprovalElement scrolls the request into view and moves focus t
   assert.equal(focusApprovalElement(doc, PENDING_HELD.id), true);
   assert.deepEqual(calls, ["scroll:center", "focus:true"]);
   assert.equal(focusApprovalElement(doc, "missing"), false, "a missing element is not an error");
+});
+
+test("an opened approval in a hidden tab never receives scroll or focus", () => {
+  const calls: string[] = [];
+  let hidden = true;
+  const element = {
+    closest: (selector: string) => {
+      assert.equal(selector, "[hidden]");
+      return hidden ? {} : null;
+    },
+    scrollIntoView: () => calls.push("scroll"),
+    focus: () => calls.push("focus"),
+  };
+  const doc = { getElementById: () => element };
+  assert.equal(focusApprovalElement(doc, PENDING_HELD.id), false);
+  assert.deepEqual(calls, [], "refreshing a pending notification into hidden History must leave focus alone");
+  hidden = false;
+  assert.equal(focusApprovalElement(doc, PENDING_HELD.id), true);
+  assert.deepEqual(calls, ["scroll", "focus"], "a visible notification target remains reachable");
 });
 
 // ═══ Review fix W6 — a card release hands over everything a checkout needs ═════════════
@@ -1337,6 +1357,26 @@ test("a notification for a request that is already decided opens History and say
   assert.doesNotMatch(text, /below/i, "the notice no longer points down a single long page");
 });
 
+for (const entry of [HIST_DENIED, HIST_EXPIRED]) {
+  test(`the ${entry.status} notification outcome stays visible while Waiting on you remains selected`, () => {
+    const markup = renderLive(liveBase({ focusApproval: entry.id, initialView: "pending" }));
+    const found = tabs(markup);
+    assert.deepEqual(found.map((tab) => tab.selected), [true, false], "explicit navigation wins");
+    const noticeAt = markup.indexOf('role="status"');
+    assert.ok(noticeAt > markup.indexOf("</header>"), "the outcome follows the page heading");
+    assert.ok(noticeAt < panel(markup, found[0]!.controls).at, "one shared outcome stays visible outside either panel");
+    const outcome = entry.status === "expired" ? /That request expired/g : /That request has already been decided/g;
+    assert.equal((markup.match(outcome) ?? []).length, 1, "only one live region announces the notification outcome");
+    const link = findAll(markup, "a").find((item) => visibleText(item.inner) === "View in History");
+    assert.ok(link, "the person can explicitly reveal the finished request");
+    const url = new URL(decode(attr(link.attrs, "href") ?? ""), "https://warthog.example");
+    assert.equal(url.pathname, "/inbox");
+    assert.equal(url.searchParams.get("view"), "history");
+    assert.equal(url.searchParams.get("approval"), entry.id);
+    assert.equal(url.hash, `#approval-${entry.id}`);
+  });
+}
+
 test("a decided request opened from a notification is shown and marked even when it is not on the loaded page", () => {
   const older: DecidedRequestView = { ...HIST_APPROVED, id: "45454545-4545-4545-8545-454545454545", sentence: "booked the old ferry" };
   const markup = renderLive(liveBase({ focusApproval: older.id, openedEntry: older }));
@@ -1414,7 +1454,8 @@ test("history filters offer each outcome and agent as links with counts, marking
     { text: "ChatGPT 1", href: `/inbox?agent=${AGENT_CHATGPT}&view=history`, current: false },
     { text: "Claude 3", href: `/inbox?agent=${AGENT_CLAUDE}&view=history`, current: true },
   ]);
-  assert.ok(!/[?&](approval|notice)=/.test(decode(markup)), "a filter link never carries the notification id or an old notice");
+  const filters = [...navLinks(markup, "Filter decisions by outcome"), ...navLinks(markup, "Filter decisions by agent")];
+  assert.ok(filters.every((link) => !/[?&](approval|notice)=/.test(link.href)), "a filter link never carries the notification id or an old notice");
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(markup), "filters use design tokens");
 });
 
@@ -1544,12 +1585,13 @@ test("an empty tab is a bounded empty state with a way to the other tab", () => 
   assert.doesNotMatch(noHistory, /Nothing decided yet/);
 });
 
-test("a decision notice sits straight under the heading band, in the tab that opens", () => {
+test("a decision notice sits straight under the heading band, outside the tab panels", () => {
   const markup = renderLive(liveBase({ notice: { tone: "info", text: "That approval link has expired or was already used." } }));
   const bandEnd = markup.indexOf("</header>");
   const noticeAt = markup.indexOf("That approval link has expired");
   const firstRequest = markup.indexOf("ferry fare");
   assert.ok(bandEnd < noticeAt && noticeAt < firstRequest, "after the band, before the requests");
+  assert.ok(noticeAt < markup.indexOf('role="tabpanel"'), "the decision remains visible in either tab");
   assert.equal(markup.split("That approval link has expired").length - 1, 1, "shown once, not once per tab");
 });
 

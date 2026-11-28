@@ -63,6 +63,24 @@ test("a server-selected deep link is present before hydration", () => {
   assert.match(html, /aria-selected="true"[^>]*>Preferences/);
 });
 
+test("a shared notice follows the heading outside both mounted tab panels", () => {
+  const html = renderToStaticMarkup(
+    <ViewPanels
+      label="Inbox views"
+      heading={{ title: "Inbox" }}
+      notice={<div role="status">The request was decided.</div>}
+      tabs={[
+        { key: "pending", label: "Waiting on you", content: <input defaultValue="Unsent question" /> },
+        { key: "history", label: "History", content: <p>Finished request</p> },
+      ]}
+    />,
+  );
+  assert.match(html, /<\/header><div role="status">The request was decided\.<\/div><div role="tabpanel"/);
+  assert.equal((html.match(/role="status"/g) ?? []).length, 1);
+  assert.equal((html.match(/role="tabpanel"/g) ?? []).length, 2);
+  assert.match(html, /value="Unsent question"/, "the shared outcome does not replace draft controls");
+});
+
 test("in-page tabs are bounded: their own strip, or the nav row of the page heading band", () => {
   const tabs = [
     { key: "a", label: "Library", content: <p>A</p> },

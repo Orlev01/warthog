@@ -1,80 +1,84 @@
-# PWA audit and first polish pass
+# PWA audit and polish
 
-Warthog already has an installable web app, responsive navigation, Web Push and device-held vault
-encryption. The immediate work is to make installation and returning to a request dependable.
-This first pass covers installation and notification setup, mobile dialog controls, and sign-in
-return destinations. Three focused reviews were consolidated into one patch on
-`codex/warthog-pwa-polish`, starting from `f9cfe79` on 28 November 2026.
+Warthog's existing installable web app, responsive navigation, Web Push and device-held vault
+remain the foundation. All code findings from the three focused audits and the follow-up integration
+review have been addressed on `codex/warthog-pwa-polish`, based on `f9cfe79` on 28 November 2026.
+The initial pass is commit `0cbf844`; the follow-up completes the remaining findings below.
 
 ## Findings addressed
 
-| Finding | User impact | Change |
-| --- | --- | --- |
-| Notification destination lost after session expiry | Signing in after tapping an approval opened Home instead of the request. | Preserve the validated path and query through sign-in for Inbox, Life admin and sign-in requests. The proxy overwrites the internal destination header; authentication and account scope remain enforced. |
-| Installation event reused | Repeated taps after dismissing the browser's prompt silently did nothing. | Consume each event once, prevent duplicate taps, show dismissal/failure feedback, and respond to installation/display-mode changes. |
-| Installation guidance absent on some phones/tablets | Android had no instructions without a captured install event; desktop-style iPads were treated as Macs. | Show manual Android browser-menu instructions and use touch capability alongside the user agent for iPad guidance. |
-| Permission mistaken for completed notification setup | Granting permission followed by a failed server save left no recovery prompt after reload. | Offer explicit setup when permission is granted but registration has not been confirmed; retain retry feedback and prevent concurrent attempts. |
-| Notification setup waits indefinitely for worker activation | A worker that never activated left setup spinning. | Stop waiting after 15 seconds with retry feedback, clear the timer and prevent late activation from resuming the failed attempt. Permission still starts within the user's original tap. |
-| Mobile dialogs reverse their controls | Visual order disagreed with keyboard order and the initially focused safe choice. | Keep the existing DOM order in six legacy dialog components; preserve desktop layout, confirmation handlers and focus behaviour. |
+| Finding | Implemented behaviour |
+| --- | --- |
+| Installation event reused after dismissal | Consume each event once, prevent duplicate taps, report dismissal/failure and track installation/display-mode changes. |
+| Installation guidance absent on some phones/tablets | Android receives manual browser-menu instructions without a captured install event; touch capability identifies desktop-style iPads. |
+| Permission mistaken for completed notification setup | Permission plus a failed server save remains retryable. Concurrent setup attempts are prevented. |
+| Notification setup waits indefinitely for worker activation | Stop after 15 seconds with retry feedback; late activation cannot continue the failed attempt. |
+| Repeated setup prompts on registered devices | Match the current browser subscription against the member's active endpoint fingerprints. Permission alone is insufficient. Reading registration never silently registers a removed device. |
+| No setup prompt on a new phone after account setup is complete | Home still mounts device setup guidance for completed accounts; confirmed devices suppress the redundant prompt. |
+| Notification or protected-page destination lost after session expiry | Preserve validated internal path/query through sign-in across protected pages. The proxy overwrites caller-supplied return metadata. Intentional sign-out/account-deletion redirects and provider OAuth callbacks remain unchanged. |
+| Exact reminder record lost through sign-in | The worker adds a validated opaque record ID to the query. The page restores that record after auth and tab normalization, while accepting legacy hash links. |
+| Inbox stale after returning or reconnecting | Read fresh data on foreground/reconnect/back-forward restoration, with an explicit refresh control. Queue at most one follow-up read when an event arrives during a request. |
+| Refresh could interrupt active work, including work begun during a slow response | Stage results until inputs, decisions, passkey checks and recovery-phrase disclosure are idle. Commit synchronously after that check. Expired background sessions return a sign-in notice instead of redirecting away from active work. |
+| Background reads could suppress fallback alerts before requests appeared | Background reads leave requests unopened; ordinary page visits retain existing viewed tracking. A staged update cannot mark an unseen request as viewed. |
+| Refreshed notification outcome could move into a hidden tab | Keep the outcome notice above the panels, preserve the chosen tab, provide View in History, and avoid focusing hidden rows or stealing focus on a background update. |
+| Expired vault/step-up session reported as a wrong factor | Use typed expiry outcomes, clear sensitive inputs and offer Sign in again. Invalid passkey assertions/TOTP codes remain retryable factor failures. |
+| Mobile dialogs reverse their controls | Align visual and DOM order in six legacy dialogs, preserving confirmation and focus behaviour. |
+| Package editor chrome crowds short or keyboard-constrained viewports | Follow visual viewport changes; pin header/footer only when measured space leaves sufficient editing room. Otherwise the complete editor scrolls. Native dismissal, drafts and pinch zoom remain supported. |
 
-The return destination is navigation only: signing in never replays an approval or releases a vault
-value. Life admin's tab/query is retained, but a `#record` fragment is not available to the server and
-still needs a separate handoff to restore the exact record after login.
-
-## Next priorities
-
-| Priority | Finding and evidence | Recommended next change |
-| --- | --- | --- |
-| Medium | [Inbox](../../src/components/inbox/inbox-view.tsx) loads requests once; countdowns update but returning to the app does not refresh lists or counts. | Add foreground/reconnect freshness with an explicit guard for active decisions, passkey ceremonies and drafts. Verify two-device changes and session expiry. |
-| Medium | [Vault approval](../../src/components/inbox/release-approve.tsx) treats an expired session during unlock as an unlock-method failure; [step-up](../../src/components/ui/confirm-its-you.tsx) also gives generic retry feedback. | Distinguish unauthenticated responses and offer sign-in with a safe return destination. Do not alter encryption, retain plaintext or replay an approval after login. |
-| Medium | Other protected page loaders still contain bare sign-in redirects. | Extend the shared return-path helper to those navigation paths after the notification entry points are verified. Do not carry provider OAuth callback codes through a fresh login. |
-| Low | Home cannot distinguish an already registered device from a granted permission alone. | Reuse the notification settings' endpoint fingerprint matching to suppress repetitive setup prompts without silently re-registering removed devices. |
-| Needs browser evidence | The [package editor](../../src/components/skills/package-editor.tsx) has a sticky header and footer that may compete for space on short screens with long descriptions. | Check landscape and an open keyboard before changing the layout. |
+Background refresh uses the existing authenticated, member-scoped loader. It cannot approve, deny,
+release or replay a submission. Original server actions remain directly attached to forms, including
+before hydration. Fresh snapshots also clear optional data removed since the initial page load.
 
 Offline caching is not a missing requirement: `brief.yaml` explicitly sets `offline: false`.
-Do not cache signed-in pages, vault values or approval submissions as part of mobile polish.
+This work adds no persistent cache of signed-in pages, vault values or approval submissions.
 
 ## Verification and limits
 
-Focused automated checks passed: 36 installation/push-subscription tests, 25 auth/proxy/return-path
-tests, 73 dialog-related tests and 23 existing manifest/service-worker tests. TypeScript and diff
-whitespace checks passed. An independent review of the patch found no blocking issue.
+Regression checks cover installation/push lifecycle, active/expired/removed/cross-member device
+registrations, auth expiry and safe return paths, slow-refresh/input races, reconnects, real database
+viewed tracking, notification outcome visibility, reminder-to-sign-in round trips, form submission
+activity and editor viewport calculations. TypeScript and diff whitespace checks pass. Independent
+integration review found no remaining blocking code issue after the follow-up fixes.
 
-The full-suite attempt ran 7,160 tests: 7,140 passed, 11 failed and 9 were cancelled. Failures were
-limited to socket-dependent tests: PostgreSQL connection probes and guarded-fetch integration fixtures
-received `EPERM` from the sandbox, and the whole-app boot suite's loopback allocation failed, cancelling
-its nine child checks. The production build completed before that allocation failed and emitted
-`.next/BUILD_ID` and the standalone server. The built artifact is newer than every changed application
-source file. The final 36 lifecycle checks were also rerun after the last lifecycle changes and passed.
-This is not a fully green release check; rerun the network/boot checks in an environment that permits
-local sockets. Full-run log: `/tmp/warthog-pwa-tests.log`; final lifecycle log:
-`/tmp/warthog-pwa-lifecycle-final.log`.
+The final full-suite run completed 7,200 tests: **7,180 passed, 11 failed and 9 were cancelled**.
+The failures are the existing socket-dependent PostgreSQL probes and guarded-fetch fixtures denied
+by the sandbox (`EPERM`); the whole-app boot hook also could not allocate loopback, cancelling its
+nine child checks. No new application failure appeared. This is not a fully green release check:
+rerun those checks in a runtime that permits local sockets.
 
-Source review and automated checks establish the behaviour of the implemented helpers and controls.
-They do not establish real iOS/Android installation, passkey, notification delivery or keyboard behaviour.
-Browser validation could not run in this environment: the local preview was denied permission to bind
-`127.0.0.1:3277`, and the computer-use browser host was unavailable.
+The production build succeeded before boot port allocation failed. Both `.next/BUILD_ID` and the
+standalone server were emitted, and the build is newer than every application source. The final
+TypeScript check also passed. Full-run log: `/tmp/warthog-pwa-all-fixes.log`.
 
-The patch is local and has not been deployed. Keep phone acceptance separate from automated checks.
+Automated checks do not establish real iOS/Android installation, passkey, notification delivery or
+keyboard behaviour. Browser validation is unavailable here: local servers are denied permission to
+bind loopback (`EPERM`), and the computer-use browser host is unavailable. Source and render tests are
+not a substitute for the phone acceptance below.
+
+The changes are local and have not been deployed.
 
 ## Phone acceptance before release
 
-Use a test account on one physical iPhone and one Android phone. Include iPad if it is in the supported
-device set. Record OS/browser version and whether the app was opened in the browser or from its icon.
+Use a test account on one physical iPhone and one Android phone; include iPad if supported. Record
+OS/browser version and whether the app opened in the browser or from its installed icon.
 
-1. Install from a fresh browser visit; dismiss the prompt, return and retry. Confirm the installed app
-   opens Home without repeating installation instructions.
-2. Enable notifications, deny permission, recover after changing permission, and retry a failed setup.
-   Send the existing test notification and confirm the device appears in notification settings.
-3. Tap an approval notification while signed in and after session expiry. Sign in and confirm the exact
-   request opens. Repeat with a request that was already decided or has expired.
-4. Lock the phone, create/decide a request from another client, then reopen the app. Check freshness and
-   that an in-progress decision or draft is not discarded.
-5. Complete and cancel passkey sign-in, a sensitive-action check and vault unlock. Exercise the supported
-   fallback without changing or losing existing vault data.
-6. Check drawer focus and dismissal, dialogs, long values, tabs and final form controls at narrow widths
-   and in short landscape. Include light/dark appearance, text zoom and an open software keyboard.
-7. Return from an external connector sign-in into the installed app. Confirm session boundaries and a
-   clear recovery path if the operating system opens a separate browser window.
-8. Lose connectivity during a request. Confirm clear failure feedback and no false success or duplicate
-   decision after retry. Reopen after an app deployment and confirm the current interface loads.
+1. Install from a fresh visit; dismiss, return and retry. Confirm the installed app stops repeating
+   installation instructions.
+2. Enable notifications, deny permission, recover after changing permission and retry a failed save.
+   Check a confirmed device, a removed device and a new phone on a fully set-up account. Send a test
+   notification and verify the device appears in notification settings.
+3. Tap approval and record reminders while signed in and after session expiry. Confirm the exact
+   request/record opens after login. Repeat for decided, expired or missing items.
+4. Change requests from a second client and resume/reconnect. With a deliberately slow response,
+   start typing or begin a passkey check before it returns. Confirm the result waits without losing
+   input, moving focus or replaying a decision. Verify an opened request moving into History remains
+   clearly explained on the selected tab.
+5. Complete and cancel passkey sign-in, sensitive-action checks and vault unlock; exercise supported
+   fallback methods. Expire the session during these steps and check the safe sign-in recovery path.
+   Confirm a new recovery phrase stays visible until saved.
+6. Check narrow widths, short landscape, long values, dialogs, drawer focus/dismissal, tabs and final
+   form controls. Include light/dark appearance, text zoom, pinch zoom and an open software keyboard.
+7. Return from external connector sign-in into the installed app. Check session boundaries and recovery
+   when the operating system opens a separate browser window.
+8. Lose connectivity during a request; verify clear failure feedback and no false success or duplicate
+   decision on retry. Reopen after deployment and confirm the current interface loads.

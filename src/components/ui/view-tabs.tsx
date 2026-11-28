@@ -124,6 +124,7 @@ export function ViewPanels({
   defaultTab,
   parameter = "view",
   heading,
+  notice,
 }: {
   label: string;
   tabs: readonly ViewTab[];
@@ -131,6 +132,8 @@ export function ViewPanels({
   defaultTab?: string;
   parameter?: string;
   heading?: ViewPanelsHeading;
+  // Page outcomes stay visible when refreshed data or the person changes panels.
+  notice?: React.ReactNode;
 }) {
   const fallback =
     defaultTab && tabs.some((t) => t.key === defaultTab)
@@ -205,6 +208,7 @@ export function ViewPanels({
       ) : (
         <div className="wh-tabstrip">{tablist}</div>
       )}
+      {notice}
       {tabs.map((tab) => (
         <div
           key={tab.key}

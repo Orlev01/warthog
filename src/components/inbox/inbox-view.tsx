@@ -19,7 +19,7 @@ import { TextareaField } from "@/components/ui/field";
 import { ActionForm, FormSubmit } from "@/components/ui/form-submit";
 import { EmptyState } from "@/components/ui/empty";
 import { Notice, PageNotice, type NoticeTone } from "@/components/ui/notice";
-import { ViewPanels } from "@/components/ui/view-tabs";
+import { ViewPanels, ViewTabLink } from "@/components/ui/view-tabs";
 import { ActiveFilters, FilterLinks, type AppliedFilter } from "@/components/ui/filter-links";
 import { LIST_ROW, ListGroup } from "@/components/ui/list-group";
 import { ListToolbar } from "@/components/ui/list-toolbar";
@@ -145,6 +145,7 @@ export type SavedCardView = {
 type InboxAction = (formData: FormData) => void | Promise<void>;
 
 export type InboxViewProps = {
+  refreshControl?: React.ReactNode;
   pending: readonly PendingRequestView[];
   history: readonly DecidedRequestView[];
   // Decision controls for a NON-release held call, bound to the page's server actions.
@@ -355,16 +356,17 @@ function OpenedTag() {
 
 // The minimal DOM this needs, as a seam so it is testable without a browser.
 type FocusTarget = {
+  closest(selector: string): unknown;
   scrollIntoView(options?: ScrollIntoViewOptions): void;
   focus(options?: FocusOptions): void;
 };
 type FocusDocument = { getElementById(id: string): FocusTarget | null };
 
 // Scroll the opened request into view and move focus to it (so a keyboard or screen
-// reader user lands on it too). False when it is not on the page — never an error.
+// reader user lands on it too). Never scroll or focus an inactive tab's mounted row.
 export function focusApprovalElement(doc: FocusDocument, approvalId: string): boolean {
   const element = doc.getElementById(approvalElementId(approvalId));
-  if (!element) return false;
+  if (!element || element.closest("[hidden]")) return false;
   element.scrollIntoView({ block: "center" });
   element.focus({ preventScroll: true });
   return true;
@@ -782,6 +784,7 @@ const INBOX_HEADING = {
 };
 
 export function InboxView({
+  refreshControl,
   pending,
   history,
   approveAction,
@@ -799,31 +802,47 @@ export function InboxView({
   const historyTotal = historySummary?.total ?? history.length;
   const isEmpty = pending.length === 0 && historyTotal === 0 && !openedEntry;
   const opened = focusApproval ? openedStateOf(focusApproval, pending, history, openedEntry) : null;
-  // Once mounted, bring the opened request into view and give it focus.
+  // Opening a notification may move focus; a background outcome update must not.
   React.useEffect(() => {
-    if (focusApproval && opened !== "gone") focusApprovalElement(document, focusApproval);
-  }, [focusApproval, opened]);
+    if (focusApproval) focusApprovalElement(document, focusApproval);
+  }, [focusApproval]);
   // A decided approval from a notification opens History; anything else opens Waiting on
   // you. An explicit `?view=` wins. Both panels stay mounted, so drafts survive a switch.
   const openedView: InboxViewKey = opened === "decided" || opened === "expired" ? "history" : "pending";
+  // Keep the meaning of a missing ?view= fixed for this visit. A background outcome
+  // must not reread URL state or overwrite a tab choice; explicit choices still get a
+  // ?view= when they differ from the notification's original landing tab.
+  const defaultView = React.useRef(openedView).current;
   const firstView = initialView ?? openedView;
   // The outcome of the last action (and where an opened approval went) is the page's one
-  // notice slot: straight under the heading band — on a tabbed page, first in the tab that
-  // opens. A decision notice leaves the address bar once shown; the opened approval stays
-  // so a refresh still lands on it.
+  // notice slot, outside the panels: a pending notification may finish while History is
+  // hidden. Announce its outcome without changing the person's tab or moving focus.
+  // A decision notice leaves the address bar once shown; the opened approval stays.
   const notices =
     notice || (opened !== null && opened !== "pending") ? (
       <>
         {notice ? <PageNotice tone={notice.tone}>{notice.text}</PageNotice> : null}
         {opened !== null && opened !== "pending" ? (
-          <PageNotice tone="info" clearParams={[]}>{OPENED_NOTICE[opened]}</PageNotice>
+          <PageNotice tone="info" clearParams={[]}>
+            <p>{OPENED_NOTICE[opened]}</p>
+            {opened !== "gone" && focusApproval ? (
+              <ViewTabLink
+                tab="history"
+                anchor={approvalElementId(focusApproval)}
+                href={`${hrefWith(INBOX_PATH, { ...historyFilter, view: "history", approval: focusApproval })}#${approvalElementId(focusApproval)}`}
+                className="mt-3"
+              >
+                View in History
+              </ViewTabLink>
+            ) : null}
+          </PageNotice>
         ) : null}
       </>
     ) : null;
   if (isEmpty) {
     return (
       <div className="wh-page">
-        <WorkspaceHeading title={INBOX_HEADING.title} description={INBOX_HEADING.description} />
+        <WorkspaceHeading title={INBOX_HEADING.title} description={INBOX_HEADING.description}>{refreshControl}</WorkspaceHeading>
         {notices}
         <EmptyState
           icon={CheckCircle2}
@@ -848,16 +867,16 @@ export function InboxView({
     <div className="wh-page">
       <ViewPanels
         label="Inbox"
-        heading={INBOX_HEADING}
-        defaultTab={openedView}
+        heading={{ ...INBOX_HEADING, actions: refreshControl }}
+        defaultTab={defaultView}
         initialTab={firstView}
+        notice={notices}
         tabs={[
           {
             key: "pending",
             label: `Waiting on you (${pending.length})`,
             content: (
               <>
-                {firstView === "pending" ? notices : null}
                 <PendingPanel
                   pending={pending}
                   approveAction={approveAction}
@@ -874,7 +893,6 @@ export function InboxView({
             label: `History (${historyTotal})`,
             content: (
               <>
-                {firstView === "history" ? notices : null}
                 <HistoryPanel
                   history={history}
                   filter={historyFilter}
@@ -1000,6 +1018,9 @@ export function createReleaseFlow(deps: ReleaseFlowDeps): ReleaseFlow {
       if(input.fieldId) await deps.postRelease(input.approvalId,payload,input.fieldId);
       else await deps.postRelease(input.approvalId, payload);
     } catch (error) {
+      if (error instanceof ReleaseRejectedError && error.status === 401) {
+        return { ok: false, reason: "unauthenticated", error: "Your session has ended. Sign in again to return to this request." };
+      }
       const reason = error instanceof ReleaseRejectedError ? error.code : null;
       if (reason !== null && REFUSAL_COPY[reason] !== undefined) {
         return { ok: false, error: REFUSAL_COPY[reason], reason };

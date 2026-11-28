@@ -643,3 +643,30 @@ test("a desktop-style iPad gets installation guidance while a Mac does not", () 
   const installed = renderToStaticMarkup(<InstallPrompt userAgent={macUserAgent} maxTouchPoints={5} standalone={true} />);
   assert.doesNotMatch(visibleText(installed), /add to home screen/i);
 });
+
+test("only this browser's confirmed member-owned subscription hides notification setup", () => {
+  let registrations = 0;
+  const base = {
+    userAgent: ANDROID_UA,
+    standalone: true,
+    notification: spyNotification({ permission: "granted" }).seam,
+    registerPushDevice: async () => { registrations++; return { ok: true as const }; },
+    currentPushFingerprint: "current-browser",
+  };
+  const confirmed = renderToStaticMarkup(<InstallPrompt {...base} registeredPushFingerprints={["another-device", "current-browser"]} />);
+  assert.equal(findButton(confirmed, NOTIFY_BUTTON), -1);
+  const checking = renderToStaticMarkup(<InstallPrompt {...base} currentPushFingerprint={undefined} registeredPushFingerprints={["current-browser"]} />);
+  assert.equal(findButton(checking, NOTIFY_BUTTON), -1, "avoid flashing setup while this browser's existing subscription is being checked");
+  for (const fingerprints of [[], ["another-device"]]) {
+    const missing = renderToStaticMarkup(<InstallPrompt {...base} registeredPushFingerprints={fingerprints} />);
+    assert.notEqual(findButton(missing, NOTIFY_BUTTON), -1, "missing or removed registration still offers explicit setup");
+  }
+  const missingBrowser = renderToStaticMarkup(<InstallPrompt {...base} currentPushFingerprint={null} registeredPushFingerprints={["current-browser"]} />);
+  assert.notEqual(findButton(missingBrowser, NOTIFY_BUTTON), -1, "a stale server row alone does not prove the browser is subscribed");
+  const missingPermission = renderToStaticMarkup(<InstallPrompt {...base}
+    notification={spyNotification({ permission: "default" }).seam}
+    registeredPushFingerprints={["current-browser"]}
+  />);
+  assert.notEqual(findButton(missingPermission, NOTIFY_BUTTON), -1, "permission remains necessary even with a matching fingerprint");
+  assert.equal(registrations, 0, "checking never silently re-registers a removed device");
+});

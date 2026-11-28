@@ -28,30 +28,35 @@ import { rememberSubmitFocus, restoreSubmitFocus } from "./form-focus";
 
 type FormAction = (data: FormData) => void | Promise<void>;
 
-export function createFormSubmissionGuard() {
+export function createFormSubmissionGuard(onActivity?: (reserved: boolean) => void) {
   let reserved = false;
   let running = false;
+  function setReserved(value: boolean) {
+    if (reserved === value) return;
+    reserved = value;
+    onActivity?.(value);
+  }
   return {
     reserve(): boolean {
       if (reserved) return false;
-      reserved = true;
+      setReserved(true);
       return true;
     },
     // Ends a reservation once the submission it covered has settled.
     release(): void {
-      if (!running) reserved = false;
+      if (!running) setReserved(false);
     },
     isReserved: (): boolean => reserved,
     async run(action: FormAction, data: FormData): Promise<void> {
       if (running) return;
-      reserved = true;
+      setReserved(true);
       running = true;
       try {
         await action(data);
       } finally {
         // Redirects are framework control flow and must propagate unchanged.
         running = false;
-        reserved = false;
+        setReserved(false);
       }
     },
   };
@@ -76,16 +81,21 @@ function SubmissionWatcher({ guard, pendingRef, formRef }: { guard: FormGuard; p
 export type ActionFormProps = Omit<React.ComponentProps<"form">, "action"> & { action: FormAction };
 
 export function ActionForm({ action, onSubmit, children, ref, ...props }: ActionFormProps) {
+  const formRef = React.useRef<HTMLFormElement | null>(null);
   const guardRef = React.useRef<FormGuard | null>(null);
-  if (!guardRef.current) guardRef.current = createFormSubmissionGuard();
+  if (!guardRef.current) guardRef.current = createFormSubmissionGuard((reserved) => {
+    // Lifecycle refresh can inspect this synchronously, before React renders the
+    // pending state. Keep the original server action so pre-hydration submits work.
+    formRef.current?.toggleAttribute("data-action-pending", reserved);
+  });
   const guard = guardRef.current;
   const pendingRef = React.useRef(false);
-  const formRef = React.useRef<HTMLFormElement | null>(null);
   return (
     <form
       {...props}
       ref={(node) => {
         formRef.current = node;
+        node?.toggleAttribute("data-action-pending", guard.isReserved());
         if (typeof ref === "function") ref(node);
         else if (ref) ref.current = node;
       }}
