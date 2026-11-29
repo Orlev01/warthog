@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Field, SelectField } from "@/components/ui/field";
 import { ConfirmItsYou } from "@/components/ui/confirm-its-you";
+import { SessionExpiredNotice } from "@/components/ui/session-expired";
+import { SessionExpiredError, SESSION_EXPIRED_COPY } from "@/client/auth/session-expired";
 import { unlockVault, type UnlockRequest } from "@/client/vault/unlock";
 import { decryptValue } from "@/client/vault/values";
 import { postRelease } from "@/client/vault/release";
@@ -72,7 +74,7 @@ export interface AfterRelease {
 
 // The control's own status alongside the person's entries: idle until they submit,
 // `working` while the hand-over runs, then `released` or `error`.
-export type ReleaseStatus = "idle" | "working" | "released" | "error";
+export type ReleaseStatus = "idle" | "working" | "released" | "error" | "signed_out";
 
 export interface ReleaseApproveState {
   method: ReleaseMethod;
@@ -98,6 +100,18 @@ export interface ReleaseApproveState {
   // The release is handed over AND nothing is left on screen for the person (a new recovery
   // phrase has been saved, or none was offered): the Inbox can now move on (UI/UX audit W-02).
   settled: boolean;
+}
+
+// A background inbox refresh must not replace an active release or erase an entry.
+// Only the boolean result reaches the DOM, never the secret values themselves.
+export function releaseBlocksRefresh(state: ReleaseApproveState, initial: {
+  cardId?: string;
+  highTierFieldId?: string;
+}): boolean {
+  return state.status === "working" || state.confirmRequired || state.newPhrase !== null ||
+    (state.status === "released" && !state.settled) ||
+    state.securityCode !== "" || state.passphrase !== "" || state.recoveryPhrase !== "" ||
+    state.method !== "passkey" || state.cardId !== initial.cardId || state.highTierFieldId !== initial.highTierFieldId;
 }
 
 export interface ReleaseApproveFlowDeps {
@@ -258,6 +272,7 @@ export function createReleaseApproveFlow(deps: ReleaseApproveFlowDeps): ReleaseA
   }
 
   async function submit(): Promise<void> {
+    if (state.status === "working" || state.status === "released" || state.status === "signed_out") return;
     set({ status: "working", error: undefined, notice: undefined });
 
     // 1. Gather the unlock material by the chosen method. A cancelled passkey prompt (or
@@ -266,9 +281,11 @@ export function createReleaseApproveFlow(deps: ReleaseApproveFlowDeps): ReleaseA
     let unlockRequest: UnlockRequest;
     try {
       unlockRequest = await gatherUnlock();
-    } catch {
+    } catch (error) {
       // Nothing was released; the secrets entered for this attempt are not kept.
-      set({ status: "error", error: UNLOCK_FAILED_COPY, passphrase: "", recoveryPhrase: "", securityCode: "" });
+      const signedOut = error instanceof SessionExpiredError;
+      set({ status: signedOut ? "signed_out" : "error", error: signedOut ? SESSION_EXPIRED_COPY : UNLOCK_FAILED_COPY,
+        passphrase: "", recoveryPhrase: "", securityCode: "", confirmRequired: false });
       return;
     }
 
@@ -305,8 +322,8 @@ export function createReleaseApproveFlow(deps: ReleaseApproveFlowDeps): ReleaseA
     } else {
       // A lapsed step-up is resolved right here ("Confirm it's you"), not by signing out.
       set({
-        status: "error",
-        error: result.error,
+        status: result.reason === "unauthenticated" ? "signed_out" : "error",
+        error: result.reason === "unauthenticated" ? SESSION_EXPIRED_COPY : result.error,
         passphrase: "",
         recoveryPhrase: "",
         securityCode: "",
@@ -316,6 +333,7 @@ export function createReleaseApproveFlow(deps: ReleaseApproveFlowDeps): ReleaseA
   }
 
   function confirmed(): void {
+    if (state.status === "signed_out") return;
     set({ status: "idle", confirmRequired: false, error: undefined, notice: CONFIRMED_NOTICE });
   }
 
@@ -380,6 +398,7 @@ async function fetchUnlockMaterial(
   const response = await globalThis.fetch(`${UNLOCK_MATERIAL_BASE}/${method}`, {
     credentials: "same-origin",
   });
+  if (response.status === 401) throw new SessionExpiredError();
   if (!response.ok) {
     throw new Error("vault unlock material is unavailable on this device");
   }
@@ -598,12 +617,19 @@ export function ReleaseApprove(props: ReleaseApproveProps): React.ReactElement {
 
   const reasonId = React.useId();
   const working = state.status === "working";
+  const blocksRefresh = releaseBlocksRefresh(state, {
+    cardId: savedCards?.[0]?.id,
+    highTierFieldId: request.highTierFields?.[0]?.id,
+  });
+  if (state.status === "signed_out") {
+    return <SessionExpiredNotice returnTo={`/inbox?approval=${encodeURIComponent(approvalId ?? request.id)}`} />;
+  }
   // Handed over: the request is decided. Nothing on it is live any more — no Approve, Deny or
   // Ask, no fields — only what happened and, the first time, the new recovery phrase to save
   // (UI/UX audit W-02).
   if (state.status === "released") {
     return (
-      <div className="flex min-w-0 flex-col items-start gap-3">
+      <div className="flex min-w-0 flex-col items-start gap-3" data-inbox-refresh-blocked={blocksRefresh || undefined}>
         <div ref={doneRef} tabIndex={-1} role="status" className="flex items-start gap-2 text-sm text-fg">
           <CheckCircle2 aria-hidden={true} className="mt-0.5 h-5 w-5 shrink-0 text-success" />
           <p>Handed over. {request.agent || "The agent"} can collect it once.</p>
@@ -657,7 +683,7 @@ export function ReleaseApprove(props: ReleaseApproveProps): React.ReactElement {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4" data-inbox-refresh-blocked={blocksRefresh || undefined}>
       <div className="flex items-start gap-2 rounded-[var(--wh-radius-inset)] bg-surface-muted p-3 text-sm text-fg">
         <ShieldAlert aria-hidden={true} className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
         <p>{releaseExplainer(request)}</p>

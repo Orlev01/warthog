@@ -85,7 +85,9 @@ function targetFor(data) {
   }
   if (signInRequest(data)) return "/settings/security/sign-in-requests";
   var record = recordTarget(data);
-  if (record) return "/life-admin?view=life&tab=" + record.recordTab + "#record-" + record.recordId;
+  // The server cannot see a fragment when it sends an expired session to sign in.
+  // Keep the opaque id in the query too, retaining the hash for older open pages.
+  if (record) return "/life-admin?view=life&tab=" + record.recordTab + "&record=" + record.recordId + "#record-" + record.recordId;
   return "/home";
 }
 

@@ -449,3 +449,16 @@ test("W4.1: Home mounts the install prompt in the set-up section", () => {
   assert.ok(markup.includes("Get started"), "the set-up panel shows");
   assert.match(setup, /data-install-prompt/, "the install prompt is mounted beside the checklist");
 });
+
+test("Home still checks this device after the account-wide checklist is complete", () => {
+  const markup = renderToStaticMarkup(<DashboardView
+    personName="Sam"
+    checklist={CHECKLIST.map((item) => ({ ...item, done: true }))}
+    pendingApprovals={0}
+    activity={[]}
+    agents={[]}
+    reminders={[]}
+    registeredPushFingerprints={["another-device"]}
+  />);
+  assert.match(markup, /data-install-prompt/, "a different registered device must not suppress this phone's installation/setup checks");
+});

@@ -655,6 +655,28 @@ test("a loaded card release mounts a LIVE on-device release control (not a disab
 // the person has viewed their inbox the loader has set opened_at, so the guard is false.
 // =====================================================================================
 
+test("a background inbox read preserves fallback until an ordinary page view opens the request", async () => {
+  const db = await freshDb();
+  const keyWrapper = keyWrapperFor();
+  try {
+    const alice = await makePerson(db, keyWrapper, "background-reader");
+    const id = await seedPending(db, { ...alice, detail: detailFor({}), at: T_NEW });
+    const session = await sessionFor(db, alice.userId);
+    const actions = makeActions(db, keyWrapper, fixedClock(NOW));
+
+    const background = await actions.load(session, { markOpened: false });
+    assert.deepEqual(background.pending.map((request) => request.id), [id]);
+    assert.equal(await openedAt(db, alice.userId, id), null, "a staged background response has not been viewed");
+    assert.equal(await isUnopened(db, id), true, "fallback stays armed while the response waits behind a draft");
+
+    await actions.load(session);
+    assert.equal(ms((await openedAt(db, alice.userId, id))!), ms(NOW), "normal page viewing still marks the request opened");
+    assert.equal(await isUnopened(db, id), false, "the viewed request no longer needs fallback");
+  } finally {
+    await db.close();
+  }
+});
+
 test("viewing the inbox marks each pending approval opened, suppressing its fallback", async () => {
   const db = await freshDb();
   const keyWrapper = keyWrapperFor();

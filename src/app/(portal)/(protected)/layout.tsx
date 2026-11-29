@@ -1,10 +1,12 @@
 import { listAgentsForUser } from "@/server/db/agents";
 import * as React from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { getServerDb } from "@/server/db/server";
 import { requireSession } from "@/server/auth/guard";
+import { RETURN_PATH_HEADER } from "@/server/auth/return-path";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { getCompletedAccountReset, getPendingAccountReset } from "@/server/auth/account-reset";
 import { confirmFactors } from "@/server/auth/confirm-factors";
 import { systemClock } from "@/server/seams/clock";
@@ -50,7 +52,8 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   // take the process-wide database — never createDb per request, never close the shared one.
   const token = (await cookies()).get(SESSION_COOKIE)?.value ?? null;
   const db = await getServerDb();
-  const result = await requireSession(token, { db, clock: systemClock });
+  const returnTo = (await headers()).get(RETURN_PATH_HEADER) ?? undefined;
+  const result = await requireSession(token, { db, clock: systemClock, returnTo });
 
   // No valid session → send the person to sign in (outside this group, so no loop).
   if (!result.ok) redirect(result.redirectTo);
@@ -63,7 +66,7 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   let timeZone: string | undefined;
   if (pendingReset || completedReset) {
     const user = await getUserById(db, result.session.userId);
-    if (!user) redirect("/signin");
+    if (!user) redirect(await signInPath());
     const config = loadConfig();
     const wrapper = selectKeyWrapper({ nodeEnv: config.nodeEnv, localKek: config.devKek });
     timeZone = await timeZoneFor(db, user.id, await wrapper.unwrap(user.wrappedDek));

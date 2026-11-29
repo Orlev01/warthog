@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import type { Metadata } from "next";
 
@@ -48,7 +49,7 @@ async function sendAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   const field = (name: string) => {
     const raw = formData.get(name);
     return typeof raw === "string" ? raw : "";
@@ -66,7 +67,7 @@ export default async function ContactPage({
   const notice = contactNotice(firstParam((await searchParams).notice));
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   const data = await buildActions(db).load(session);
   return <ContactView {...data} notice={notice} sendAction={sendAction} />;
 }

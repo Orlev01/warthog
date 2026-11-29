@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import type { Metadata } from "next";
 
@@ -74,7 +75,7 @@ async function disconnectAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const raw = formData.get("agentId");
   const agentId = typeof raw === "string" ? raw : "";
@@ -125,7 +126,7 @@ export default async function AgentsPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const view = await buildActions(db, config.nodeEnv, config.devKek).load(session);

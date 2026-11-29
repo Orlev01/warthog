@@ -2,6 +2,7 @@ import { notificationSenders } from "../../../../server/notify/production";
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { PageNotice } from "@/components/ui/notice";
 
@@ -113,7 +114,7 @@ async function createHouseholdAction(_formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).createHousehold(session);
@@ -128,7 +129,7 @@ async function inviteMemberAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).inviteMember(session, {
@@ -145,7 +146,7 @@ async function editAddressAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).editSharedAddress(session, {
@@ -162,7 +163,7 @@ async function followChoiceAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).setAddressFollow(session, {
@@ -179,7 +180,7 @@ async function budgetAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   // An empty field is a missing amount, never a budget of 0 (which would allow no spending).
   const monthlyBudget = amountInput(formData.get("household-budget"));
   if (monthlyBudget === null) redirect(`${SCREEN}?notice=amount_missing`);
@@ -197,7 +198,7 @@ async function limitAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   const monthlyLimit = amountInput(formData.get("member-limit"));
   if (monthlyLimit === null) redirect(`${SCREEN}?notice=amount_missing`);
   let outcome: ActionResult | unknown;
@@ -217,7 +218,7 @@ async function currencyAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).setHouseholdCurrency(session, {
@@ -234,7 +235,7 @@ async function removeMemberAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).removeMember(session, {
@@ -251,7 +252,7 @@ async function leaveAction(_formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).leaveHousehold(session);
@@ -266,7 +267,7 @@ async function transferAction(formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).transferOwnership(session, {
@@ -283,7 +284,7 @@ async function acceptOwnershipAction(_formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).acceptOwnership(session);
@@ -298,7 +299,7 @@ async function closeAction(_formData: FormData): Promise<void> {
   "use server";
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
   let outcome: ActionResult | unknown;
   try {
     outcome = await buildActions(db).closeHousehold(session);
@@ -401,7 +402,7 @@ export default async function HouseholdPage({
   const notice = householdNotice(typeof rawNotice === "string" ? rawNotice : undefined);
   const db = await getServerDb();
   const session = await resolveSession(db);
-  if (!session) redirect("/signin");
+  if (!session) redirect(await signInPath());
 
   const data = await buildActions(db).load(session);
 

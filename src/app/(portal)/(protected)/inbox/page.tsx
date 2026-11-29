@@ -1,8 +1,10 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
-import { InboxView, type InboxNotice } from "@/components/inbox/inbox-view";
+import type { InboxNotice } from "@/components/inbox/inbox-view";
+import { InboxLiveView } from "@/components/inbox/inbox-live-view";
 import { loadConfig } from "@/server/config";
 import { getServerDb } from "@/server/db/server";
 import { selectKeyWrapper } from "@/server/crypto/key-wrapper";
@@ -13,6 +15,7 @@ import type { Db } from "@/server/db/index";
 import { createAgentExecutors } from "@/server/mcp/compose";
 import { getProcessCatalogue } from "@/server/connectors/catalogue";
 import { createInboxActions, inboxQueryFrom, type ActionResult } from "./actions";
+import { readInboxRefresh, type InboxRefreshResult } from "./refresh";
 
 // E12-S13 — Inbox page (the thin protected-page loader + decision wiring).
 //
@@ -74,6 +77,15 @@ function buildActions(db: Db) {
   });
 }
 
+async function refreshInboxAction(search: string): Promise<InboxRefreshResult> {
+  "use server";
+  const db = await getServerDb();
+  return readInboxRefresh({
+    session: () => resolveSession(db),
+    load: (session, query) => buildActions(db).load(session, query),
+  }, search);
+}
+
 // Map a decision outcome (or a thrown error) to a stable notice code the page turns into
 // plain words. A refusal names its reason; anything unexpected is a generic problem.
 function decisionNotice(outcome: ActionResult | unknown, doneCode: string): string {
@@ -98,7 +110,7 @@ async function approveAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -116,7 +128,7 @@ async function denyAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -135,7 +147,7 @@ async function moreDetailAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   // A blank question (spaces only) is refused before anything is decided, with words that
   // say what to do, rather than the generic "couldn't complete that" (UI/UX pass
@@ -216,13 +228,14 @@ export default async function InboxPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const view = await buildActions(db).load(session, query);
   return (
-    <InboxView
+    <InboxLiveView
       {...view}
+      refreshInbox={refreshInboxAction}
       initialView={query.initialView}
       focusApproval={query.focusApproval}
       notice={notice}

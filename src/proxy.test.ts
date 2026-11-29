@@ -4,6 +4,20 @@ import { NextRequest } from "next/server";
 import { proxy as middleware } from "./proxy";
 import { ADMIN_PREFIX as P, APP_HANDOFF_PATH } from "./server/http/admin-routing";
 
+test("the sign-in return destination comes from the request URL, never a supplied header", () => {
+  for (const path of ["/inbox?approval=request-1", "/life-admin?tab=renewals", "/settings/security/sign-in-requests"]) {
+    const response = middleware(new NextRequest(`https://app.example.test${path}`, {
+      headers: { "x-warthog-return-path": "//evil.test/stolen" },
+    }));
+    assert.equal(response.headers.get("x-middleware-request-x-warthog-return-path"), path);
+    assert.equal(response.headers.get("x-warthog-return-path"), null, "the destination is internal request metadata only");
+  }
+  const rsc = middleware(new NextRequest("https://app.example.test/inbox?approval=request-1&_rsc=transport-only"));
+  assert.equal(rsc.headers.get("x-middleware-request-x-warthog-return-path"), "/inbox?approval=request-1");
+  const hostile = middleware(new NextRequest("https://app.example.test//evil.test"));
+  assert.equal(hostile.headers.get("x-middleware-request-x-warthog-return-path"), "/home");
+});
+
 test("middleware replaces supplied nonces and gives Next and the browser the same fresh policy", () => {
   const saved = process.env.NODE_ENV;
   try {

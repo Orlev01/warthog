@@ -536,3 +536,137 @@ test("W4.1: a refused or failed device set-up is reported in plain words, never 
   await assert.doesNotReject(() => throwing.enableNotifications());
   assert.equal(throwing.getState().deviceSetup, "failed");
 });
+
+test("an install event is consumed once across rapid taps and after dismissal", async () => {
+  let prompts = 0;
+  let choose!: (choice: { outcome: "dismissed" }) => void;
+  const controller = createInstallPrompt({
+    userAgent: ANDROID_UA,
+    installEvent: {
+      prompt: async () => { prompts++; },
+      userChoice: new Promise((resolve) => { choose = resolve; }),
+    },
+  });
+  const first = controller.promptInstall();
+  await controller.promptInstall();
+  assert.equal(prompts, 1);
+  assert.equal(controller.getState().installState, "prompting");
+  choose({ outcome: "dismissed" });
+  await first;
+  assert.equal(controller.getState().installState, "dismissed");
+  await controller.promptInstall();
+  assert.equal(prompts, 1, "a consumed browser event cannot open another prompt");
+
+  const fresh = spyInstallEvent();
+  controller.setInstallEvent(fresh.seam);
+  await controller.promptInstall();
+  assert.equal(fresh.calls.length, 1, "a new browser event can offer installation again");
+  assert.equal(controller.getState().installState, "accepted");
+});
+
+test("an install rejection is reported and cannot reuse the failed event", async () => {
+  let prompts = 0;
+  const controller = createInstallPrompt({
+    userAgent: ANDROID_UA,
+    installEvent: { prompt: async () => { prompts++; throw new Error("already used"); } },
+  });
+  await assert.doesNotReject(() => controller.promptInstall());
+  assert.equal(controller.getState().installState, "failed");
+  await controller.promptInstall();
+  assert.equal(prompts, 1);
+});
+
+test("notification setup blocks rapid taps and permits retry after failure", async () => {
+  let attempts = 0;
+  let finish!: (outcome: { ok: false; reason: string }) => void;
+  const controller = createInstallPrompt({
+    userAgent: ANDROID_UA,
+    notification: spyNotification({ permission: "granted" }).seam,
+    registerDevice: async () => {
+      attempts++;
+      if (attempts === 1) return new Promise((resolve) => { finish = resolve; });
+      return { ok: true };
+    },
+  });
+  const first = controller.enableNotifications();
+  await controller.enableNotifications();
+  assert.equal(attempts, 1);
+  assert.equal(controller.getState().registering, true);
+  finish({ ok: false, reason: "register_failed" });
+  await first;
+  assert.equal(controller.getState().registering, false);
+  assert.equal(controller.getState().deviceSetup, "failed");
+  await controller.enableNotifications();
+  assert.equal(attempts, 2);
+  assert.equal(controller.getState().deviceSetup, "done");
+  await controller.enableNotifications();
+  assert.equal(attempts, 2, "confirmed setup is not repeated in this mounted prompt");
+});
+
+test("granted permission still offers device setup after a reload without claiming registration", () => {
+  let registrations = 0;
+  const markup = renderToStaticMarkup(<InstallPrompt
+    userAgent={ANDROID_UA}
+    standalone={true}
+    notification={spyNotification({ permission: "granted" }).seam}
+    registerPushDevice={async () => { registrations++; return { ok: true }; }}
+  />);
+  assert.notEqual(findButton(markup, NOTIFY_BUTTON), -1, "permission alone does not prove the server saved this device");
+  assert.doesNotMatch(visibleText(markup), /device is set up|notifications are working/i);
+  assert.equal(registrations, 0, "device registration still requires the person's tap");
+});
+
+test("capturing a new install event preserves confirmed notification setup", async () => {
+  const controller = createInstallPrompt({
+    userAgent: ANDROID_UA,
+    registerDevice: async () => ({ ok: true }),
+  });
+  await controller.enableNotifications();
+  controller.setInstallEvent(spyInstallEvent().seam);
+  assert.equal(controller.getState().deviceSetup, "done");
+});
+
+test("Android still offers browser-menu install guidance when no install event arrives", () => {
+  const markup = renderToStaticMarkup(<InstallPrompt userAgent={ANDROID_UA} installEvent={null} />);
+  assert.match(visibleText(markup), /browser.*menu/i);
+  assert.match(visibleText(markup), /install app|add to home screen/i);
+  assert.equal(buttonTexts(markup).length, 0, "instructions must not expose a dead install button");
+});
+
+test("a desktop-style iPad gets installation guidance while a Mac does not", () => {
+  const macUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  const ipad = renderToStaticMarkup(<InstallPrompt userAgent={macUserAgent} maxTouchPoints={5} />);
+  assert.match(visibleText(ipad), /share.*add to home screen/i);
+  assert.doesNotMatch(visibleText(ipad), /bottom of the screen/i, "the Share button location varies by device/browser layout");
+  const mac = renderToStaticMarkup(<InstallPrompt userAgent={macUserAgent} maxTouchPoints={0} />);
+  assert.doesNotMatch(visibleText(mac), /add to home screen/i);
+  const installed = renderToStaticMarkup(<InstallPrompt userAgent={macUserAgent} maxTouchPoints={5} standalone={true} />);
+  assert.doesNotMatch(visibleText(installed), /add to home screen/i);
+});
+
+test("only this browser's confirmed member-owned subscription hides notification setup", () => {
+  let registrations = 0;
+  const base = {
+    userAgent: ANDROID_UA,
+    standalone: true,
+    notification: spyNotification({ permission: "granted" }).seam,
+    registerPushDevice: async () => { registrations++; return { ok: true as const }; },
+    currentPushFingerprint: "current-browser",
+  };
+  const confirmed = renderToStaticMarkup(<InstallPrompt {...base} registeredPushFingerprints={["another-device", "current-browser"]} />);
+  assert.equal(findButton(confirmed, NOTIFY_BUTTON), -1);
+  const checking = renderToStaticMarkup(<InstallPrompt {...base} currentPushFingerprint={undefined} registeredPushFingerprints={["current-browser"]} />);
+  assert.equal(findButton(checking, NOTIFY_BUTTON), -1, "avoid flashing setup while this browser's existing subscription is being checked");
+  for (const fingerprints of [[], ["another-device"]]) {
+    const missing = renderToStaticMarkup(<InstallPrompt {...base} registeredPushFingerprints={fingerprints} />);
+    assert.notEqual(findButton(missing, NOTIFY_BUTTON), -1, "missing or removed registration still offers explicit setup");
+  }
+  const missingBrowser = renderToStaticMarkup(<InstallPrompt {...base} currentPushFingerprint={null} registeredPushFingerprints={["current-browser"]} />);
+  assert.notEqual(findButton(missingBrowser, NOTIFY_BUTTON), -1, "a stale server row alone does not prove the browser is subscribed");
+  const missingPermission = renderToStaticMarkup(<InstallPrompt {...base}
+    notification={spyNotification({ permission: "default" }).seam}
+    registeredPushFingerprints={["current-browser"]}
+  />);
+  assert.notEqual(findButton(missingPermission, NOTIFY_BUTTON), -1, "permission remains necessary even with a matching fingerprint");
+  assert.equal(registrations, 0, "checking never silently re-registers a removed device");
+});

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 
 import { loadConfig } from "@/server/config";
@@ -87,7 +88,7 @@ async function run(
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let notice: MemoryNotice = success;
   try {
@@ -170,7 +171,7 @@ export default async function MemoryPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const data = await buildActions(db).load(session, query, cursor, {

@@ -88,7 +88,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { ReleaseApprove, ReleaseStepUp, createReleaseApproveFlow } from "./release-approve";
+import { ReleaseApprove, ReleaseStepUp, createReleaseApproveFlow, releaseBlocksRefresh } from "./release-approve";
 import type {
   PendingRequestView,
   SavedCardView,
@@ -97,6 +97,9 @@ import type {
   ReleaseResult,
 } from "./inbox-view";
 import type { UnlockRequest } from "@/client/vault/unlock";
+import { SessionExpiredError } from "@/client/auth/session-expired";
+import { ReleaseRejectedError } from "@/client/vault/release";
+import { createReleaseFlow } from "./inbox-view";
 
 // ─── fixtures ────────────────────────────────────────────────────────────────────────
 //
@@ -227,6 +230,77 @@ function setupFlow(opts: FlowOptions) {
     },
   };
 }
+
+test("expired session before vault unlock clears entries and offers sign-in without release", async () => {
+  let releases = 0;
+  let attempts = 0;
+  const flow = createReleaseApproveFlow({
+    request: PENDING_CARD,
+    savedCards: SAVED_CARDS,
+    releaseFlow: { async release() { releases++; return { ok: true }; } },
+    unlockByPassphrase: async () => { attempts++; throw new SessionExpiredError(); },
+    unlockByPasskey: async () => { attempts++; throw new SessionExpiredError(); },
+  });
+  flow.setMethod("passphrase");
+  flow.setPassphrase(PASSPHRASE);
+  flow.setSecurityCode(SECURITY_CODE);
+  await flow.submit();
+  assert.equal(flow.getState().status, "signed_out");
+  assert.match(flow.getState().error ?? "", /sign in again/i);
+  assert.equal(flow.getState().passphrase, "");
+  assert.equal(flow.getState().securityCode, "");
+  assert.equal(flow.getState().confirmRequired, false);
+  await flow.submit();
+  assert.equal(releases, 0);
+  assert.equal(attempts, 1, "a rejected session is not retried with saved secrets");
+});
+
+test("session expiry during release clears all secrets and does not offer a step-up retry", async () => {
+  const ctx = setupFlow({ request: PENDING_CARD, savedCards: SAVED_CARDS,
+    releaseResult: { ok: false, reason: "unauthenticated", error: "Sign in again." } });
+  ctx.flow.setMethod("passphrase");
+  ctx.flow.setPassphrase(PASSPHRASE);
+  ctx.flow.setRecoveryPhrase("sensitive recovery marker");
+  ctx.flow.setSecurityCode(SECURITY_CODE);
+  await ctx.flow.submit();
+  assert.equal(ctx.flow.getState().status, "signed_out");
+  assert.equal(ctx.flow.getState().confirmRequired, false);
+  assert.doesNotMatch(JSON.stringify(ctx.flow.getState()), /sensitive recovery marker|ferry-security-marker|correct horse/);
+  await ctx.flow.submit();
+  assert.equal(ctx.releaseCalls.length, 1, "sign-in never replays the release");
+  assert.equal(ctx.releasedCount, 0);
+});
+
+test("an actual HTTP 401 refusal keeps its sign-in outcome through the release core", async () => {
+  let posts = 0;
+  const core = createReleaseFlow({
+    unlock: async () => new Uint8Array(32),
+    decrypt: async () => "private decrypted marker",
+    postRelease: async () => { posts++; throw new ReleaseRejectedError(401, null); },
+  });
+  const flow = createReleaseApproveFlow({ request: PENDING_HIGH, highTierCiphertext: HIGH_CIPHERTEXT,
+    releaseFlow: core, unlockByPassphrase: passphraseUnlock, unlockByPasskey: async () => PASSKEY_UNLOCK });
+  await flow.submit();
+  assert.equal(flow.getState().status, "signed_out");
+  assert.doesNotMatch(JSON.stringify(flow.getState()), /private decrypted marker/);
+  await flow.submit();
+  assert.equal(posts, 1);
+});
+
+test("resume refresh pauses for release work, choices, entries and one-time recovery disclosure", () => {
+  const ctx = setupFlow({ request: PENDING_CARD, savedCards: SAVED_CARDS });
+  const state = ctx.flow.getState();
+  const initial = { cardId: CARD_VISA.id };
+  assert.equal(releaseBlocksRefresh(state, initial), false);
+  for (const patch of [
+    { status: "working" as const }, { confirmRequired: true }, { securityCode: "private" },
+    { passphrase: "private" }, { recoveryPhrase: "private" }, { method: "passphrase" as const },
+    { cardId: CARD_AMEX.id }, { highTierFieldId: "chosen-field" },
+    { status: "released" as const, newPhrase: "private recovery phrase", settled: true },
+    { status: "released" as const, notice: "Read the result first.", settled: false },
+  ]) assert.equal(releaseBlocksRefresh({ ...state, ...patch }, initial), true, JSON.stringify(Object.keys(patch)));
+  assert.equal(releaseBlocksRefresh({ ...state, status: "released", settled: true }, initial), false);
+});
 
 // A failure message must read as plain Australian English — a real sentence, never a raw
 // machine code or crypto/protocol jargon — and must never contain the released value, the

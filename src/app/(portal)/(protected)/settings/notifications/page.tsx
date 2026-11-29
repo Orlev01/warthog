@@ -3,6 +3,7 @@ import { notificationSenders } from "../../../../../server/notify/production";
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { PageNotice } from "@/components/ui/notice";
 import { WorkspaceHeading } from "@/components/shell/workspace-surfaces";
@@ -118,7 +119,7 @@ async function registerPushDeviceAction(input: RegisterPushDeviceInput): Promise
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   try {
     return await buildActions(db).registerPushDevice(session, input);
@@ -134,7 +135,7 @@ async function addMobileNumberAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -154,7 +155,7 @@ async function verifyMobileNumberAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -176,7 +177,7 @@ async function saveNotificationPrefsAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -200,7 +201,7 @@ async function removePushDeviceAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -219,7 +220,7 @@ async function sendTestNotificationAction(_formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -293,7 +294,7 @@ export default async function NotificationsPage({
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const data = await buildActions(db).load(session);

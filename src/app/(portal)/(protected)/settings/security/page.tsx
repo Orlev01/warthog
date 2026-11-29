@@ -2,6 +2,7 @@ import { notificationSenders } from "../../../../../server/notify/production";
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
@@ -106,7 +107,7 @@ async function removePasskeyAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: unknown;
   try {
@@ -125,7 +126,7 @@ async function removeAuthenticatorAction(): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: unknown;
   try {
@@ -143,7 +144,7 @@ async function signOutSessionAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: unknown;
   try {
@@ -165,7 +166,7 @@ async function beginAddPasskeyAction(): Promise<BeginAddPasskeyResult> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   return buildActions(db).beginAddPasskey(session);
 }
@@ -178,7 +179,7 @@ async function finishAddPasskeyAction(response: RegistrationResponseJSON): Promi
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const parsed = registrationResponseSchema.safeParse(response);
   if (!parsed.success) {
@@ -194,7 +195,7 @@ async function regenerateRecoveryAction(): Promise<RegenerateRecoveryResult> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   return buildActions(db).regenerateRecovery(session);
 }
@@ -207,7 +208,7 @@ async function beginAddAuthenticatorAction(): Promise<BeginAddAuthenticatorResul
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   return buildActions(db).beginAddAuthenticator(session);
 }
@@ -217,7 +218,7 @@ async function verifyAddAuthenticatorAction(code: string): Promise<VerifyAddAuth
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const parsed = totpCodeSchema.safeParse(code);
   if (!parsed.success) return { ok: false, reason: "invalid_code" };
@@ -237,11 +238,11 @@ export default async function SecurityPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const view = await buildActions(db).load(session);
   const user = await getUserById(db, session.userId);
-  if (!user) redirect("/signin");
+  if (!user) redirect(await signInPath());
   const config = loadConfig();
   const wrapper = selectKeyWrapper({ nodeEnv: config.nodeEnv, localKek: config.devKek });
   const timeZone = await timeZoneFor(db, user.id, await wrapper.unwrap(user.wrappedDek));

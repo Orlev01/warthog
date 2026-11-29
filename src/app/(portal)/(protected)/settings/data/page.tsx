@@ -2,6 +2,7 @@ import { notificationSenders } from "../../../../../server/notify/production";
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 import { revalidatePath } from "next/cache";
 import { PageNotice } from "@/components/ui/notice";
 import { UrlParamCleanup } from "@/components/ui/url-param-cleanup";
@@ -121,7 +122,7 @@ async function deleteAccountAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   let outcome: ActionResult | unknown;
   try {
@@ -194,7 +195,7 @@ export default async function DataPage({
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const data = await buildActions(db).load(session);

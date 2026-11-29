@@ -80,7 +80,7 @@ test("a cancelled passkey prompt posts nothing to finish and says so in plain wo
 
 test("a refused begin or finish (or no network) is reported, never claimed as confirmed", async () => {
   for (const responses of [
-    { "/api/auth/step-up/begin": { status: 401, body: { error: "unauthenticated" } } },
+    { "/api/auth/step-up/begin": { status: 403, body: { error: "forbidden" } } },
     {
       "/api/auth/step-up/begin": { status: 200, body: { options: OPTIONS } },
       "/api/auth/step-up/finish": { status: 401, body: { error: "invalid_assertion" } },
@@ -99,6 +99,27 @@ test("a refused begin or finish (or no network) is reported, never claimed as co
     startAuthentication: async () => ASSERTION as never,
   });
   assert.equal(await offline.confirm(), false);
+});
+
+test("an ended session at every confirmation step stops retries and asks for sign-in", async () => {
+  for (const endpoint of ["begin", "finish", "totp"]) {
+    const { sent, fetch } = fakeFetch({
+      "/api/auth/step-up/begin": { status: endpoint === "begin" ? 401 : 200, body: endpoint === "begin" ? { error: "unauthenticated" } : { options: OPTIONS } },
+      "/api/auth/step-up/finish": { status: 401, body: { error: "unauthenticated" } },
+      "/api/auth/step-up/totp": { status: 401, body: { error: "unauthenticated" } },
+    });
+    let confirmations = 0;
+    const flow = createConfirmItsYou({ fetch, startAuthentication: async () => ASSERTION as never, onConfirmed: () => confirmations++ });
+    assert.equal(await (endpoint === "totp" ? flow.confirmWithTotp("123456") : flow.confirm()), false);
+    assert.equal(flow.getState().status, "signed_out");
+    assert.match(flow.getState().error ?? "", /sign in again/i);
+    const calls = sent.length;
+    await flow.confirm();
+    await flow.confirmWithTotp("654321");
+    assert.equal(sent.length, calls, "re-authentication requires navigating to sign-in, never replaying the step-up");
+    assert.equal(confirmations, 0);
+    assert.doesNotMatch(JSON.stringify(flow.getState()), /123456|654321/);
+  }
 });
 
 test("a second tap while confirming does not start a second ceremony", async () => {
@@ -152,7 +173,7 @@ test("authenticator confirmation sends only the code, excludes passkey prompts a
 
 test("authenticator failure and throttling do not confirm, leak response content or duplicate requests", async () => {
   for (const status of [401, 429]) {
-    const { sent, fetch } = fakeFetch({ "/api/auth/step-up/totp": { status, body: { error: "private-provider-value" } } });
+    const { sent, fetch } = fakeFetch({ "/api/auth/step-up/totp": { status, body: { error: status === 401 ? "invalid_code" : "rate_limited", detail: "private-provider-value" } } });
     const flow = createConfirmItsYou({ fetch, startAuthentication: async () => ASSERTION as never });
     const results = await Promise.all([flow.confirmWithTotp("050471"), flow.confirmWithTotp("050471"), flow.confirm()]);
     assert.deepEqual(results, [false, false, false]);

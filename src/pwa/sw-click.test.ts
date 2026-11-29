@@ -14,6 +14,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { returnPathFromUrl, safeReturnPath, withReturnPath } from "../server/auth/return-path";
+import { recordAnchorId } from "../components/life-admin/record-anchor";
+import { lifeAdminTab, shownLifeAdminAddress } from "../components/life-admin/tab-address";
 
 const SW_URL = new URL("../../public/sw.js", import.meta.url);
 const MANIFEST_URL = new URL("../../public/manifest.webmanifest", import.meta.url);
@@ -135,10 +138,29 @@ test("reminder taps open the record's group and anchor, never an arbitrary URL",
   for (const recordTab of ["subscriptions", "receipts", "renewals"]) {
     const worker = loadWorker([]);
     await tap(worker, { recordId, recordTab, url: "https://evil.test" });
-    assert.deepEqual(worker.opened, [`/life-admin?view=life&tab=${recordTab}#record-${recordId}`]);
+    assert.deepEqual(worker.opened, [`/life-admin?view=life&tab=${recordTab}&record=${recordId}#record-${recordId}`]);
   }
-  for (const data of [{ recordId, recordTab: "__proto__" }, { recordId: "x#secret", recordTab: "receipts" }, { url: "https://evil.test" }]) {
+  for (const data of [{ recordId, recordTab: "__proto__" }, { recordId: "x#secret", recordTab: "receipts" }, { recordId: `${recordId}\n`, recordTab: "receipts" }, { url: "https://evil.test" }]) {
     const worker = loadWorker([]); await tap(worker, data); assert.deepEqual(worker.opened, ["/home"]);
+  }
+});
+
+test("a reminder's exact record survives the server's sign-in round trip without its fragment", async () => {
+  const recordId = "d7d57ea2-50ea-4ed7-b234-66eb47957b38";
+  for (const recordTab of ["subscriptions", "receipts", "renewals"]) {
+    const worker = loadWorker([]);
+    await tap(worker, { recordId, recordTab });
+    const returnTo = returnPathFromUrl(new URL(worker.opened[0]!, "https://warthog.com.au").href);
+    assert.equal(returnTo.includes("#"), false, "fragments are not available to the server");
+    const signIn = new URL(withReturnPath("/signin", returnTo), "https://warthog.com.au");
+    const afterSignIn = new URL(safeReturnPath(signIn.searchParams.get("next")), signIn);
+    assert.equal(afterSignIn.pathname, "/life-admin");
+    assert.equal(afterSignIn.searchParams.get("tab"), recordTab);
+    assert.equal(afterSignIn.searchParams.get("record"), recordId);
+    const shown = lifeAdminTab(Object.fromEntries(afterSignIn.searchParams));
+    const normalized = new URL(shownLifeAdminAddress(afterSignIn.search, afterSignIn.hash, shown, "records")!, afterSignIn);
+    assert.equal(shown, "records");
+    assert.equal(recordAnchorId(normalized.search, normalized.hash), recordId);
   }
 });
 

@@ -38,6 +38,10 @@ export interface SubscribeDeps {
   };
   readonly notification?: { requestPermission(): Promise<NotificationPermission> };
   readonly vapidPublicKey?: string;
+  readonly timers?: {
+    setTimeout(callback: () => void, delay: number): unknown;
+    clearTimeout(handle: unknown): void;
+  };
 }
 
 export type SubscribeOutcome =
@@ -45,6 +49,26 @@ export type SubscribeOutcome =
   | { ok: false; reason: "push_unavailable" | "push_denied" | "register_failed" };
 
 const SERVICE_WORKER_URL = "/sw.js";
+const ACTIVATION_TIMEOUT_MS = 15_000;
+
+// Unlike registration, serviceWorker.ready never rejects: a worker that cannot activate
+// would otherwise leave device setup pending forever. Timeout ends this attempt; a late
+// activation must not continue into subscription or server registration behind the user.
+async function waitForActiveWorker(ready: Promise<RegistrationLike>, timers: SubscribeDeps["timers"]): Promise<RegistrationLike> {
+  const schedule = timers?.setTimeout ?? ((callback: () => void, delay: number) => globalThis.setTimeout(callback, delay));
+  const cancel = timers?.clearTimeout ?? ((handle: unknown) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>));
+  let timer: unknown;
+  try {
+    return await Promise.race([
+      ready,
+      new Promise<never>((_, reject) => {
+        timer = schedule(() => reject(new Error("Notification setup timed out")), ACTIVATION_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    cancel(timer);
+  }
+}
 
 // Decode a base64url VAPID public key into the bytes PushManager.subscribe wants as its
 // applicationServerKey (browsers accept only a BufferSource here, not the string).
@@ -65,7 +89,7 @@ export async function subscribeThisBrowser(deps: SubscribeDeps): Promise<Subscri
     if (permission !== "granted") return { ok: false, reason: "push_denied" };
 
     await container.register(SERVICE_WORKER_URL);
-    const registration = await container.ready;
+    const registration = await waitForActiveWorker(container.ready, deps.timers);
     const subscription =
       (await registration.pushManager.getSubscription()) ??
       (await registration.pushManager.subscribe({
@@ -91,4 +115,18 @@ export async function subscribeThisBrowser(deps: SubscribeDeps): Promise<Subscri
 export async function endpointFingerprint(endpoint: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Inspect an existing subscription only. Registration and permission requests remain
+// explicit user actions; in particular, this must not recreate a removed device.
+export async function readCurrentPushFingerprint(container?: {
+  getRegistration(): Promise<{ pushManager: { getSubscription(): Promise<{ endpoint: string } | null> } } | undefined>;
+}): Promise<string | null> {
+  try {
+    const registration = await container?.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    return subscription ? await endpointFingerprint(subscription.endpoint) : null;
+  } catch {
+    return null;
+  }
 }

@@ -2,6 +2,7 @@ import { notificationSenders } from "../../../../server/notify/production";
 import * as React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 
 import { DashboardView } from "@/components/home/dashboard-view";
 import { loadConfig } from "@/server/config";
@@ -60,7 +61,7 @@ async function registerPushDeviceAction(input: RegisterPushDeviceInput): Promise
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const config = loadConfig();
   const actions = createNotificationsActions({
@@ -91,7 +92,7 @@ async function dismissRecoveryReviewAction(formData: FormData): Promise<void> {
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const review = await getRecoveryReview(db, { userId: session.userId }, { clock: systemClock });
   if (review && formData.get("review") === review.id) {
@@ -115,7 +116,7 @@ export default async function HomePage() {
   const db = await getServerDb();
   const session = token ? await verifySession(db, token, { clock: systemClock }) : null;
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   // The KeyWrapper (local AES outside production, Key Vault in production) lets the
   // loader unwrap the person's DEK so the greeting and the two owner-scoped reads

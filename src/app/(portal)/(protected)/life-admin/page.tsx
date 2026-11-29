@@ -1,5 +1,6 @@
 import * as React from "react";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 
 import { getServerDb } from "@/server/db/server";
 import type { ActionResult } from "./actions";
@@ -244,7 +245,7 @@ export default async function LifeAdminPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
 
   const actions = buildActions(db);

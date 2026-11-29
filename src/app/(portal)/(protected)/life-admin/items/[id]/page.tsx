@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { signInPath } from "@/server/auth/sign-in-path";
 
 import { getServerDb } from "@/server/db/server";
 import { LifeAdminItemView } from "@/components/life-admin/item-view";
@@ -78,7 +79,7 @@ export default async function LifeAdminItemPage({
   const db = await getServerDb();
   const session = await resolveSession(db);
   if (!session) {
-    redirect("/signin");
+    redirect(await signInPath());
   }
   const data = await buildActions(db).loadItem(session, id);
   return (
