@@ -1,5 +1,12 @@
 # Warthog comprehensive engineering audit
 
+**PWA polish, 30 November:** main `65663e5` runs as `warthog--r46326126823a1`. PR #78 improves
+installation/push setup, sign-in return paths, session-expiry recovery, Inbox foreground/reconnect
+refresh and mobile dialog/editor behaviour. Source/main CI passed, public probes passed 96/96 before
+and after, and 14/14 additional production PWA checks passed. Physical phone acceptance remains open.
+No migrations (99). See the [release record](pwa-polish-release-2026-11-30.md) and
+[finding-by-finding audit](pwa-polish-2026-11-28.md).
+
 **Approval continuation, 27 November:** main `f7d3780` runs as `warthog--r45961446024a1`.
 - PR #76: an agent waits for an approval in the same reply, calling check_approval again while it says
   pending, and carries on with the result;

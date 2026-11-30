@@ -40,24 +40,29 @@ viewed tracking, notification outcome visibility, reminder-to-sign-in round trip
 activity and editor viewport calculations. TypeScript and diff whitespace checks pass. Independent
 integration review found no remaining blocking code issue after the follow-up fixes.
 
-The final full-suite run completed 7,200 tests: **7,180 passed, 11 failed and 9 were cancelled**.
-The failures are the existing socket-dependent PostgreSQL probes and guarded-fetch fixtures denied
+The initial full-suite run completed 7,200 tests: **7,180 passed, 11 failed and 9 were cancelled**.
+The failures were the existing socket-dependent PostgreSQL probes and guarded-fetch fixtures denied
 by the sandbox (`EPERM`); the whole-app boot hook also could not allocate loopback, cancelling its
-nine child checks. No new application failure appeared. This is not a fully green release check:
-rerun those checks in a runtime that permits local sockets.
+nine child checks. On 30 November, with full local access, all **35 checks** in the affected files
+passed, including production boot. The [remote release checks](https://github.com/Orlev01/warthog/actions/runs/46322554756)
+also passed on the final source `ec19a803`: four Linux Node 22/PostgreSQL 16 shards, delivery guards,
+Terraform validation and the final attestation. [Main's checks](https://github.com/Orlev01/warthog/actions/runs/46325669625)
+passed after the merge, reusing that identical source tree and pinned base image.
 
 The production build succeeded before boot port allocation failed. Both `.next/BUILD_ID` and the
 standalone server were emitted, and the build is newer than every application source. The final
 TypeScript check also passed. Full-run log: `/tmp/warthog-pwa-all-fixes.log`.
 
 Automated checks do not establish real iOS/Android installation, passkey, notification delivery or
-keyboard behaviour. Browser validation is unavailable here: local servers are denied permission to
-bind loopback (`EPERM`), and the computer-use browser host is unavailable. Source and render tests are
-not a substitute for the phone acceptance below.
+keyboard behaviour. The initial local socket restriction was resolved; the computer-use browser
+host and physical phones were unavailable. Source and render tests are not a substitute for the
+phone acceptance below.
 
-The changes are local and have not been deployed.
+PR [#78](https://github.com/Orlev01/warthog/pull/78) was merged and deployed on 30 November at the
+founder's explicit request. See the [release record](pwa-polish-release-2026-11-30.md) for the exact
+image, production checks and remaining device acceptance.
 
-## Phone acceptance before release
+## Phone acceptance still outstanding
 
 Use a test account on one physical iPhone and one Android phone; include iPad if supported. Record
 OS/browser version and whether the app opened in the browser or from its installed icon.

@@ -1,4 +1,19 @@
-# Delivery status — 27 November 2026 (Approval continuation)
+# Delivery status — 30 November 2026 (PWA polish)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`65663e58fb3f0280012d90d9799bd5bd5982292a` runs as `warthog--r46326126823a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas.
+
+- **PR #78:** installation/push retries and device setup guidance; safe notification and protected-page
+  return paths through sign-in; session-expiry recovery; foreground/reconnect Inbox refresh that
+  preserves active work; mobile dialog order and keyboard-aware package editor controls.
+- **Verification:** source/main CI passed, public probes 96/96 before and after, and 14/14 additional
+  production PWA checks. Physical iOS/Android acceptance remains outstanding.
+
+No migrations (99). See the [release record](docs/audit/pwa-polish-release-2026-11-30.md).
+
+# Earlier delivery status — 27 November 2026 (Approval continuation)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
