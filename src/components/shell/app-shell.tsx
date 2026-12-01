@@ -292,7 +292,10 @@ export function AppShell({
               aria-expanded={open}
               aria-controls={dialogId}
               className="wh-icon-button wh-menu-trigger"
-              onClick={() => {
+              onClick={(event) => {
+                // WebKit does not focus a button when it is tapped. Give the native
+                // dialog its opener to restore when dismissed, including with Escape.
+                event.currentTarget.focus();
                 dialog.current?.showModal();
                 setOpen(true);
               }}
