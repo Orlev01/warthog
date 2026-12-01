@@ -1,5 +1,11 @@
 # Warthog comprehensive engineering audit
 
+**PWA browser acceptance, 1 December:** main `b02f029` runs as `warthog--r46571415957a1`.
+473 browser checks found one WebKit drawer focus issue, fixed in PR #79. Source/main CI passed;
+production probes passed 96/96 before and after, plus 14/14 PWA checks. Physical-phone acceptance
+remains open. No migrations (99). See the [release record](pwa-focus-release-2026-12-01.md) and
+[browser acceptance report](pwa-device-acceptance-2026-12-01.md).
+
 **PWA polish, 30 November:** main `65663e5` runs as `warthog--r46326126823a1`. PR #78 improves
 installation/push setup, sign-in return paths, session-expiry recovery, Inbox foreground/reconnect
 refresh and mobile dialog/editor behaviour. Source/main CI passed, public probes passed 96/96 before

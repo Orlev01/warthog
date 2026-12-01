@@ -1,4 +1,20 @@
-# Delivery status — 30 November 2026 (PWA polish)
+# Delivery status — 1 December 2026 (PWA browser acceptance)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`b02f029b20c25615a86437a7f80914848043b5ad` runs as `warthog--r46571415957a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas. Temporary runner cleanup is verified.
+
+- **PR #79:** focus the mobile menu opener before opening the native drawer, so WebKit restores
+  focus consistently after dismissal. Desktop resizing and route navigation remain correct.
+- **Verification:** 473 Chromium/WebKit browser checks, source/main CI, local AppShell tests and
+  typecheck passed. Production probes passed 96/96 before and after, plus 14/14 PWA checks.
+- **Remaining:** physical iPhone/Android installation, real push, OS passkeys and keyboard acceptance.
+
+No migrations (99). See the [release record](docs/audit/pwa-focus-release-2026-12-01.md) and
+[browser acceptance report](docs/audit/pwa-device-acceptance-2026-12-01.md).
+
+# Earlier delivery status — 30 November 2026 (PWA polish)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
