@@ -36,7 +36,7 @@ import { createHash } from "node:crypto";
 
 import { createAuthCode } from "./store";
 import { putPendingAuthorization } from "./pending";
-import { isAllowedRedirectUri, type ClientResolver } from "./clients";
+import { isAllowedRedirectUri, redirectUriMatches, type ClientResolver } from "./clients";
 import type { Db } from "../db/index";
 import type { Config } from "../config";
 import type { Clock } from "../seams/clock";
@@ -95,8 +95,9 @@ function sha256Hex(value: string): string {
 // The redirect URI an authorize request may be answered at, or null when it may not be
 // answered at all: the client must resolve, and the requested redirect_uri must EXACTLY
 // equal (string comparison — no normalisation, RFC 9700 §4.1.3) one of its registered
-// redirect URIs and also pass the shared scheme rule, so a `javascript:` or plain-http
-// URI planted in a registration is still refused. Shared by the validator below and the
+// redirect URIs, except that a loopback http URI may name any port (RFC 8252 §7.3), and
+// also pass the shared scheme rule, so a `javascript:` or plain-http URI planted in a
+// registration is still refused. Shared by the validator below and the
 // consent decision's Refuse, so NOTHING redirects to an unvalidated URI.
 export async function validatedRedirectUri(
   params: URLSearchParams,
@@ -109,7 +110,8 @@ export async function validatedRedirectUri(
   }
   const client = await resolveClient(clientId);
   if (client == null) return { ok: false, error: "invalid_client" };
-  if (!client.redirectUris.includes(redirectUri) || !isAllowedRedirectUri(redirectUri)) {
+  const registered = client.redirectUris.some((uri) => redirectUriMatches(uri, redirectUri));
+  if (!registered || !isAllowedRedirectUri(redirectUri)) {
     return { ok: false, error: "invalid_request" };
   }
   return { ok: true, redirectUri };

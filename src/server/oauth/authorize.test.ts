@@ -578,6 +578,91 @@ test("http on localhost / 127.0.0.1 is accepted for a client that registered it"
   }
 });
 
+// Claude Code's real CIMD document (https://claude.ai/oauth/claude-code-client-metadata)
+// registers portless loopback callbacks and then listens on an ephemeral port.
+const CLAUDE_CODE_CLIENT = "https://claude.ai/oauth/claude-code-client-metadata";
+const claudeCodeCimd = async (clientId: string) => ({
+  client_id: clientId,
+  redirect_uris: ["http://localhost/callback", "http://127.0.0.1/callback"],
+});
+
+test("a loopback redirect may name any port (RFC 8252 §7.3): Claude Code connects", async () => {
+  const db = await freshDb();
+  try {
+    for (const redirectUri of [
+      "http://localhost:54321/callback",
+      "http://127.0.0.1:8976/callback",
+      "http://localhost/callback",
+    ]) {
+      const params = authorizeParams({ client_id: CLAUDE_CODE_CLIENT, redirect_uri: redirectUri });
+      const begun = await beginAuthorization(
+        { params, session: signedInSession() },
+        deps(db, BASE_URL, claudeCodeCimd),
+      );
+      assert.ok(begun.ok, `Claude Code's loopback redirect begins consent: ${redirectUri}`);
+
+      const issued = await authorize(
+        { params, session: signedInSession(), connectionId: randomUUID() },
+        deps(db, BASE_URL, claudeCodeCimd),
+      );
+      assert.ok(issued.ok, `a code is issued for ${redirectUri}`);
+      if (issued.ok) {
+        const redirect = new URL(issued.redirectTo);
+        assert.equal(`${redirect.origin}${redirect.pathname}`, redirectUri, "the code goes to the port asked for");
+        const row = await getAuthCode(db, sha256Hex(issued.code));
+        assert.equal(row?.redirectUri, redirectUri, "the code is bound to the exact URI the token request must repeat");
+      }
+    }
+
+    // A registered port is not pinned either: the OS hands out a new one each time.
+    await createClient(db, { clientId: "dcr-local", registration: "dcr", redirectUris: ["http://127.0.0.1:3000/cb"] });
+    const otherPort = await beginAuthorization(
+      { params: authorizeParams({ client_id: "dcr-local", redirect_uri: "http://127.0.0.1:4000/cb" }), session: signedInSession() },
+      deps(db),
+    );
+    assert.ok(otherPort.ok, "a registered loopback URI matches on another port");
+  } finally {
+    await db.close();
+  }
+});
+
+test("only the loopback port varies: path, host, scheme and userinfo tricks are still refused", async () => {
+  const db = await freshDb();
+  try {
+    for (const redirectUri of [
+      "http://localhost:54321/callback/evil", // different path
+      "http://localhost:54321/callbackx", // longer path
+      "http://localhost:54321/callback?x=1", // added query
+      "http://localhost:54321/", // no path
+      "http://127.0.0.1:54321/Callback", // case changed
+      "http://localhost:1@evil.example/callback", // userinfo: the host is evil.example
+      "http://127.0.0.1.evil.example/callback", // a longer host
+      "http://localhost.evil.example:54321/callback",
+      "https://localhost:54321/callback", // scheme changed
+      "http://LOCALHOST:54321/callback", // not the registered string
+      "http://[::1]:54321/callback", // not a registered host
+      "http://localhost:99999/callback", // not a real port
+    ]) {
+      const begun = await beginAuthorization(
+        { params: authorizeParams({ client_id: CLAUDE_CODE_CLIENT, redirect_uri: redirectUri }), session: signedInSession() },
+        deps(db, BASE_URL, claudeCodeCimd),
+      );
+      assert.equal(begun.ok, false, `refused: ${redirectUri}`);
+      if (!begun.ok) assert.equal(begun.error, "invalid_request");
+    }
+
+    // A non-loopback registration still needs the exact port.
+    await createClient(db, { clientId: "https-client", registration: "dcr", redirectUris: ["https://app.example/cb"] });
+    const portAdded = await beginAuthorization(
+      { params: authorizeParams({ client_id: "https-client", redirect_uri: "https://app.example:8443/cb" }), session: signedInSession() },
+      deps(db),
+    );
+    assert.equal(portAdded.ok, false, "an https redirect URI is never port-relaxed");
+  } finally {
+    await db.close();
+  }
+});
+
 test("response_type must be code", async () => {
   const db = await dbWithClient();
   try {

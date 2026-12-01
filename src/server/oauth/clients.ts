@@ -271,10 +271,31 @@ export function isAllowedRedirectUri(uri: string): boolean {
   return false;
 }
 
+// A native client on a loopback redirect listens on a port the OS hands it at request time,
+// so the authorization server MUST accept any port there (RFC 8252 §7.3, RFC 9700 §4.1.3).
+// Claude Code's CIMD document registers `http://localhost/callback` and then asks for
+// `http://localhost:<port>/callback`. Only the port of an http `localhost` / `127.0.0.1`
+// authority is dropped; the rest of the string is still compared exactly (no normalisation),
+// and a userinfo or longer host (`localhost:1@evil`, `127.0.0.1.evil`) never matches.
+const LOOPBACK_AUTHORITY = /^http:\/\/(localhost|127\.0\.0\.1)(?::\d{1,5})?(?=[/?#]|$)/;
+
+function withoutLoopbackPort(uri: string): string | null {
+  const match = LOOPBACK_AUTHORITY.exec(uri);
+  return match == null ? null : `http://${match[1]}${uri.slice(match[0].length)}`;
+}
+
+// True when a requested redirect URI matches one a client registered: an exact string
+// match, or the same loopback URI on another port.
+export function redirectUriMatches(registered: string, requested: string): boolean {
+  if (registered === requested) return true;
+  const portless = withoutLoopbackPort(registered);
+  return portless != null && portless === withoutLoopbackPort(requested);
+}
+
 // --- Client resolution (review fix A1) ---------------------------------------------
 
 // A client the authorization server knows: its id, how it registered, and the redirect
-// URIs it registered. An authorize request's redirect_uri must EXACTLY equal one of these.
+// URIs it registered. An authorize request's redirect_uri must match one of these (`redirectUriMatches`).
 export interface ResolvedClient {
   readonly clientId: string;
   readonly registration: Registration;

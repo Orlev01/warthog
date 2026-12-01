@@ -231,7 +231,10 @@ Redaction is a pure module with exhaustive unit tests; the activity writer and t
   private/loopback IPs, 5 s timeout, 64 KB cap, cache 24 h) advertised with
   `client_id_metadata_document_supported: true` and `token_endpoint_auth_methods_supported: ["none"]`;
   **DCR** (RFC 7591) at `/oauth/register` for clients that need it (Gemini, older Claude); redirect URIs
-  must be https, or `http://localhost` / `http://127.0.0.1` (any port) for local clients.
+  must be https, or `http://localhost` / `http://127.0.0.1` (any port) for local clients. An
+  authorize `redirect_uri` must exactly equal a registered one, except that a loopback one may name
+  any port (RFC 8252 §7.3): Claude Code registers `http://localhost/callback` by CIMD and listens on
+  an ephemeral port.
 - Known platform callbacks get a "Verified platform" badge on the consent screen (claude.ai,
   claude.com, chatgpt.com, Google's oauth-redirect); any other redirect host is shown prominently.
   A loopback callback (`localhost`, `127.0.0.1`) is an app on the person's own computer: it is
