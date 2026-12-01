@@ -64,5 +64,5 @@ and safe-area behaviour, app background/resume, and return from external connect
 
 Private reports, screenshots and reproducible harnesses are retained under
 `worktrees/warthog-pwa-release/.delivery/pwa-acceptance-2026-12-01`. Synthetic credentials and local
-database state are excluded from Git. Deployment evidence for the focus correction is recorded
-separately when the release completes.
+database state are excluded from Git. The [focus correction release](pwa-focus-release-2026-12-01.md)
+records the production image and deployment evidence.
