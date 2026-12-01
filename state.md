@@ -1,4 +1,23 @@
-# Delivery status — 1 December 2026 (PWA browser acceptance)
+# Delivery status — 1 December 2026 (Claude Code loopback redirect)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`78178a144e458017948efa545eb048950b8df5c7` runs as `warthog--r46592867318a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas. Temporary runner cleanup is verified.
+
+- **PR #80:** an authorize `redirect_uri` on `http://localhost` / `http://127.0.0.1` may name any
+  port (RFC 8252 §7.3). Claude Code registers portless loopback callbacks by CIMD and listens on an
+  ephemeral port, so it was refused with "We can't connect this agent". Everything except the
+  loopback port is still compared exactly.
+- **Verification:**
+  - Source/main CI passed, and the full suite passed 7202/7202. Typecheck passed.
+  - The image scan was unchanged.
+  - Production probes passed 96/96 before and 99/99 after, including three new Claude Code
+    authorize checks.
+
+No migrations (99). See the [release record](docs/audit/loopback-redirect-release-2026-12-01.md).
+
+# Earlier delivery status — 1 December 2026 (PWA browser acceptance)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source

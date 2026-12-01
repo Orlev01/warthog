@@ -1,5 +1,12 @@
 # Warthog comprehensive engineering audit
 
+**Claude Code loopback redirect, 1 December:** main `78178a1` runs as `warthog--r46592867318a1`.
+PR #80 lets a loopback redirect URI name any port (RFC 8252 §7.3), so Claude Code (CIMD, portless
+`http://localhost/callback`) can connect instead of getting "We can't connect this agent".
+Source/main CI passed and the full suite passed 7202/7202. Production probes passed 96/96 before and
+99/99 after, including the new Claude Code checks. The scan was unchanged. No migrations (99). See
+the [release record](loopback-redirect-release-2026-12-01.md).
+
 **PWA browser acceptance, 1 December:** main `b02f029` runs as `warthog--r46571415957a1`.
 473 browser checks found one WebKit drawer focus issue, fixed in PR #79. Source/main CI passed;
 production probes passed 96/96 before and after, plus 14/14 PWA checks. Physical-phone acceptance
