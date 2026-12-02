@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { HOUSE_GUIDANCE, houseInstructions } from "./house";
+import { HOUSE_GUIDANCE, HOUSE_RULES, houseInstructions } from "./house";
 
 test("an agent whose app holds an old copy of Warthog's tools asks for a refresh, not says Warthog can't", () => {
   const line = HOUSE_GUIDANCE.split("\n").find((l) => l.includes("old copy of Warthog's tools"));
@@ -29,4 +29,16 @@ test("both lines reach every agent in get_context's instructions while the skill
   const instructions = houseInstructions(HOUSE_GUIDANCE);
   assert.ok(instructions.includes("old copy of Warthog's tools"));
   assert.ok(instructions.includes("Use the person's services through Warthog"));
+});
+
+// 30 Nov 2026: the founder asked ChatGPT, through "Ask for more detail", for a different invitation
+// title. The rule said only "don't send it again", which reads as forbidding the changed request
+// the person asked for. The rule now points agents at check_approval's next for that case.
+test("the pending-approval rule says what to do when the person asks for more detail", () => {
+  const rule = HOUSE_RULES.find((r) => r.startsWith("When Warthog tells you a request is pending approval"));
+  assert.ok(rule, "the pending-approval rule is still there");
+  assert.match(rule, /wait for the decision with check_approval/);
+  assert.match(rule, /If they ask for more detail, follow check_approval's next/);
+  assert.match(rule, /make the request again with their changes/);
+  assert.match(rule, /Never ask them to approve by replying to a message, SMS or email\./);
 });

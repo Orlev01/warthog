@@ -102,7 +102,39 @@ so Claude carries on even after its reply ended.
   2026-07-28 Tasks, but the MCP client matrix didn't render when checked. Try it on claude.ai after
   release.
 
-### 3. Not now
+### 3. "Ask for more detail" (added 30 November 2026)
+
+What happened: ChatGPT held an Outlook invitation, ended its reply while it was still pending, and the
+founder then asked for more detail: a different title, and a check on the guests. Nothing reached
+ChatGPT, for three reasons:
+- **No wake-up:** Warthog can't wake an agent whose reply has ended (see "What the agents' apps allow"). The question waits until
+  the agent next checks.
+- **No instruction:** check_approval returned only the question, while the house rule said "don't
+  send it again". So even an agent that checked had no instruction to send the changed invitation.
+- **Inbox wording:** "We've asked the agent for more detail" claimed more than Warthog can do.
+
+Decisions:
+- **`next` on more detail:** a `more_detail` result now carries a `next`, by check_approval and by
+  a task alike. It says:
+  - the request won't go ahead as it is;
+  - for changes, make the request again with them; it's a new request and is held again;
+  - for a question, answer it in the reply, and make the request again only once the person wants
+    it.
+
+  The house rule points to it.
+- **Inbox wording:** the Inbox says the agent sees the question the next time it checks with
+  Warthog. If the agent doesn't come back, the person can ask it, in its chat, to check Warthog. That
+  is a nudge to check, not an approval: approving stays in Warthog.
+- **Guest count:** an invitation's guest line counts the guests and says the person is there too
+  ("4 guests plus you: …"). "and 2 more" had read as too few people.
+- **Not built:**
+  - **A linked reply** (`in_reply_to`, the state machine's `reply`). It carries the original
+    request forward unchanged, so it can't carry the change the founder asked for. A new request
+    can.
+  - **Tidying up the original:** the original approval stays in History as "You asked for more
+    detail", and its held call is never run.
+
+### 4. Not now
 
 - **ChatGPT MCP Events.** Webhooks into Work chats need four things: signed outbound requests from
   Warthog, an SSRF guard on the callback, a subscription table, and retries. The extension is beta,
@@ -129,4 +161,8 @@ Tests cover:
 - tasks end to end (`src/server/mcp/compose.approval-tasks.test.ts`): a task only when declared,
   working then completed with the sent result, sent once, a denial as an error result, the `-32602`
   and `-32021` errors, cancel acknowledged, and nothing in Activity;
-- the wording, through the existing house and tool-list tests.
+- the wording, through the existing house and tool-list tests;
+- asking for more detail: check_approval's `next` (`check-approval.test.ts`), the task's result
+  (`compose.approval-tasks.test.ts`), the house rule (`src/domain/skills/house.test.ts`), the
+  Inbox History line and form hint (`src/components/inbox/inbox-view.test.tsx`), and the guest
+  count (`src/app/(portal)/(protected)/inbox/actions.test.ts`).

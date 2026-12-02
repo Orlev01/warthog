@@ -156,6 +156,23 @@ test("a denial completes the task with the refusal as an error result", async ()
   } finally { await db.close(); }
 });
 
+test("a request for more detail completes the task with the question and what to do next", async () => {
+  const db = await freshDb();
+  try {
+    const { send, get, sends, userId, dek } = await setup(db);
+    const taskId = String((await send()).result!.taskId);
+    await decide(db, { userId, id: taskId, decision: { status: "more_detail", question: "Call it Spin x Nava instead" } }, dek, fixedClock(new Date()));
+    const done = (await get(taskId)).result!;
+    assert.equal(done.status, "completed");
+    const result = done.result as { structuredContent?: { status?: string; question?: string; next?: string }; isError?: boolean };
+    assert.notEqual(result.isError, true, "the person asked something; nothing failed");
+    assert.equal(result.structuredContent?.status, "more_detail");
+    assert.equal(result.structuredContent?.question, "Call it Spin x Nava instead");
+    assert.match(result.structuredContent?.next ?? "", /make the request again with those changes/);
+    assert.equal(sends.length, 0, "the original is never sent");
+  } finally { await db.close(); }
+});
+
 test("another agent's task is not found, and a client that didn't declare tasks is told what it lacks", async () => {
   const db = await freshDb();
   try {

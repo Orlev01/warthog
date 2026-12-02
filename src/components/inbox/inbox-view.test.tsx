@@ -665,6 +665,28 @@ test("a more-detail history entry shows the question that was asked", () => {
   );
 });
 
+// 30 Nov 2026: the Inbox said "We've asked the agent for more detail" while ChatGPT's reply had
+// already ended, so nothing reached it. Warthog can't wake an agent: it sees the question the next
+// time it checks. The entry says so, names the agent and says what to do if it stays quiet.
+test("a more-detail history entry says the agent sees the question when it next checks", () => {
+  const text = visibleText(render(base({ pending: [], history: [HIST_MORE_DETAIL] })));
+  assert.ok(
+    text.includes("Claude sees your question the next time it checks with Warthog."),
+    `the entry says when the agent sees the question, got: "${text}"`,
+  );
+  assert.ok(text.includes("If it hasn’t come back to you, ask it in its chat to check Warthog."), "and what to do if it stays quiet");
+  const approved = visibleText(render(base({ pending: [], history: [HIST_APPROVED] })));
+  assert.ok(!approved.includes("sees your question"), "only a more-detail entry says it");
+});
+
+test("the Ask-for-more-detail form promises only what Warthog can do", () => {
+  const text = visibleText(render(base({ pending: [PENDING_HELD], history: [] })));
+  assert.ok(
+    text.includes("The agent sees your question the next time it checks with Warthog, and can send a changed request for you to approve."),
+    `the hint says when the agent sees the question, got: "${text}"`,
+  );
+});
+
 test("a decided request offers none of the pending decision controls", () => {
   // History only: a decided request is settled — no Approve / Deny / Ask / release
   // control hangs off it (those belong to pending requests). The outcome LABELS

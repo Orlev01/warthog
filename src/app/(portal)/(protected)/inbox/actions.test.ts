@@ -1232,9 +1232,29 @@ test("an invitation names its event and guests, and an email's roles and whole t
     } as AgentCallArg);
     const view = (await invite.actions.load(await freshSession(db, invite.userId))).pending[0]!;
     assert.equal(view.sentence, "wants to add “Site visit” to your calendar");
-    assert.equal(line(view, "Guests"), "sarah@acme.com.au, tom@acme.com.au and 1 more");
+    // 30 Nov 2026: "jenna@…, merlek@… and 2 more" read to the founder as too few people for a
+    // meeting of five. The line now counts the guests and says the person is there too.
+    assert.equal(line(view, "Guests"), "3 guests plus you: sarah@acme.com.au, tom@acme.com.au and 1 more");
     assert.equal(line(view, "All guests"), "sarah@acme.com.au, tom@acme.com.au, jo@acme.com.au");
     assert.match(line(view, "When") ?? "", /20 Nov/, "a time a person reads, not an ISO string");
+
+    // The person's own calendar address among the guests is them, not someone more.
+    const own = await arrangeHeld(db, keyWrapper, "card-invite-own", {
+      connector: "microsoft-outlook-calendar", tool: "microsoft-outlook-calendar__create", makesChange: true,
+      connectorAccountLabel: "Oren@nava-co.com",
+      recipients: ["jenna@spin.example", "oren@nava-co.com"],
+      params: { body: JSON.stringify({ subject: "Spin x Nava", start: { dateTime: "2026-12-09T12:00:00+11:00" } }) },
+    } as AgentCallArg, { grantedConnectors: ["microsoft-outlook-calendar"] });
+    const ownView = (await own.actions.load(await freshSession(db, own.userId))).pending[0]!;
+    assert.equal(line(ownView, "Guests"), "2 guests including you: jenna@spin.example and oren@nava-co.com");
+
+    const single = await arrangeHeld(db, keyWrapper, "card-invite-one", {
+      connector: "google-calendar", tool: "google-calendar__create", makesChange: true,
+      recipients: ["sarah@acme.com.au"],
+      params: { body: JSON.stringify({ summary: "Catch-up", start: { dateTime: "2026-11-20T10:00:00+11:00" } }) },
+    } as AgentCallArg);
+    const singleView = (await single.actions.load(await freshSession(db, single.userId))).pending[0]!;
+    assert.equal(line(singleView, "Guests"), "1 guest plus you: sarah@acme.com.au");
   } finally {
     await db.close();
   }

@@ -313,7 +313,7 @@ function AskControl({
         <input type="hidden" name="id" value={request.id} />
         <TextareaField
           label="What would you like to ask?"
-          hint="The agent sees your question and can send the request again with more detail."
+          hint="The agent sees your question the next time it checks with Warthog, and can send a changed request for you to approve."
           name="question"
           required={true}
           rows={2}
@@ -639,6 +639,12 @@ function HistoryItem({ entry, focused }: { entry: DecidedRequestView; focused: b
         {entry.decidedAt ? <span className="text-xs text-fg-muted">{entry.decidedAt}</span> : null}
       </div>
       {entry.question ? <p className={`text-sm text-fg-muted ${WRAP_ANYWHERE}`}>Your question: {entry.question}</p> : null}
+      {entry.status === "more_detail" ? (
+        <p className="text-sm text-fg-muted">
+          {entry.agent} sees your question the next time it checks with Warthog. If it hasn&rsquo;t come back to you, ask it in
+          its chat to check Warthog.
+        </p>
+      ) : null}
     </li>
   );
 }

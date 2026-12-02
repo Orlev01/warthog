@@ -655,6 +655,13 @@ test("a more_detail approval returns the person's question and never runs the he
 
     assert.equal(result.status, "more_detail", "a more_detail approval comes back as more_detail");
     assert.equal(result.question, QUESTION, "the person's question is handed back to the agent");
+    // 30 Nov 2026: ChatGPT was handed only the question, while the house rule said "don't
+    // send it again", so nothing told it to send the changed invitation the founder asked for.
+    const next = result.next ?? "";
+    assert.match(next, /won't go ahead/, "the agent knows the request as it was won't happen");
+    assert.match(next, /make the request again with (those|their) changes/, "the agent is told to send a changed request");
+    assert.match(next, /waits for their approval again/, "and that the changed request is held again");
+    assert.match(next, /answer them in your reply/, "a question is answered to the person, not to Warthog");
     assert.equal(arranged.exec.calls.length, 0, "a more_detail approval never runs the held tool");
 
     const held = await getByApproval(db, arranged.userId, arranged.approvalId, arranged.dek);

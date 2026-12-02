@@ -310,8 +310,11 @@ Redaction is a pure module with exhaustive unit tests; the activity writer and t
   under ChatGPT's 60 s tool-call limit) ([ADR](../adr/approval-continuation.md)). A client that
   declares the MCP Tasks extension on the request gets a task instead (task id = approval id): it
   polls `tasks/get` itself and gets the call's result once the person decides (`approval-tasks.ts`).
-  "Ask for more detail" → `check_approval` returns the question; the agent re-calls the tool with
-  `in_reply_to: approval_id` and its answer, creating a linked approval.
+  "Ask for more detail" → `check_approval` (or the task) returns the person's words with a `next`:
+  the original won't go ahead, and the agent makes the request again with their changes (a new
+  request, held again) or answers a question in its reply. The Inbox says the agent sees the
+  question the next time it checks. The state machine's linked `reply` (`in_reply_to`) is not
+  exposed to agents: it carries the original request unchanged ([ADR](../adr/approval-continuation.md) §3).
 
 ## 7. Connector engine
 - **Catalogue = data files** `catalogue/connectors/<id>.yaml`: id, name, aliases, category, auth kind

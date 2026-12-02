@@ -275,16 +275,19 @@ function recipientArray(detail: Record<string, unknown>): string[] {
   return one ? [one] : [];
 }
 
-// "sarah@acme.com.au, tom@acme.com.au and 1 more" (the full list is in the details).
-function guestText(guests: readonly string[]): string {
-  if (guests.length <= 2) return guests.join(" and ");
-  return `${guests.slice(0, 2).join(", ")} and ${guests.length - 2} more`;
+// "3 guests plus you: sarah@acme.com.au, tom@acme.com.au and 1 more" (the full list is in the
+// details). The count says the person is there too, as organiser, unless their own calendar
+// address is among the guests (30 Nov 2026: "and 2 more" read as too few for a meeting of five).
+function guestText(guests: readonly string[], account: string): string {
+  const names = guests.length <= 2 ? guests.join(" and ") : `${guests.slice(0, 2).join(", ")} and ${guests.length - 2} more`;
+  const own = account !== "" && guests.some((guest) => guest.toLowerCase() === account.toLowerCase());
+  return `${guests.length} ${guests.length === 1 ? "guest" : "guests"} ${own ? "including" : "plus"} you: ${names}`;
 }
 
 // What goes out, up front (approval-card truth): the email's subject and opening words, the
 // invitation's guests, the post's opening words, the request a service would receive, or a
 // provider tool's main fields.
-function outgoingLines(outgoing: OutgoingDetail | undefined, timeZone?: string | null): RequestDetail[] {
+function outgoingLines(outgoing: OutgoingDetail | undefined, timeZone?: string | null, account = ""): RequestDetail[] {
   if (!outgoing) return [];
   switch (outgoing.kind) {
     case "email":
@@ -293,7 +296,7 @@ function outgoingLines(outgoing: OutgoingDetail | undefined, timeZone?: string |
     case "invite":
       return [
         ...(outgoing.start ? [{ label: "When", value: /T/.test(outgoing.start) ? formatAccountTime(outgoing.start, timeZone) : outgoing.start }] : []),
-        ...(outgoing.guests.length ? [{ label: "Guests", value: guestText(outgoing.guests) }] : []),
+        ...(outgoing.guests.length ? [{ label: "Guests", value: guestText(outgoing.guests, account) }] : []),
       ];
     case "request":
       return [{ label: "Request", value: `${outgoing.method} ${outgoing.path}${outgoing.queryKeys.length ? ` (with ${outgoing.queryKeys.join(", ")})` : ""}` }];
@@ -321,7 +324,7 @@ export type SharedServices = ReadonlySet<string>;
 // The exact lines up front — what goes out, then amount (and its converted amount), merchant,
 // field and purpose — each present only when the decrypted detail carries it.
 function detailLines(detail: Record<string, unknown>, timeZone?: string | null): RequestDetail[] {
-  const lines: RequestDetail[] = [...outgoingLines(outgoingOf(detail), timeZone)];
+  const lines: RequestDetail[] = [...outgoingLines(outgoingOf(detail), timeZone, text(detail.account))];
   // Recipients are in the sentence for an email; anything else with recipients lists them here.
   if (!outgoingOf(detail)) {
     const recipients = recipientsText(detail);

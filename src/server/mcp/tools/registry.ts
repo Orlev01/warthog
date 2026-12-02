@@ -278,7 +278,7 @@ const CORE_TOOL_SPECS: readonly CoreToolSpec[] = [
   {
     name: "check_approval",
     description:
-      "Wait for the person's decision on a request that is pending approval, by the approval_id you were given. It waits up to wait_seconds (at most 50, the default) and returns as soon as they decide. Once approved, Warthog carries out the held request and returns its result. While it says pending, call it again until expires_at, so you can carry on in the same reply.",
+      "Wait for the person's decision on a request that is pending approval, by the approval_id you were given. It waits up to wait_seconds (at most 50, the default) and returns as soon as they decide. Once approved, Warthog carries out the held request and returns its result. While it says pending, call it again until expires_at, so you can carry on in the same reply. If the person asks for more detail, it returns their words and what to do next.",
     makesChange: false,
     schema: checkApprovalSchema,
     extra: () => ({ reportsHeldOutcome: true }),
