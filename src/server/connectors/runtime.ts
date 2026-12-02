@@ -93,7 +93,17 @@ export function createConnectorRuntime(deps: {
   return {
     takeProvider: provider.take,
     async begin(session: Session, connectorId: string, reconnectId?:string): Promise<{ url: string }> {
-      if (catalogue.get(connectorId)?.auth_kind === "provider_mcp") return provider.begin(session,connectorId,reconnectId);
+      if (catalogue.get(connectorId)?.auth_kind === "provider_mcp") {
+        try { return await provider.begin(session, connectorId, reconnectId); }
+        catch (error) {
+          // Warthog's own refusals (an unknown connection, too many pending) read as themselves;
+          // a provider that can't be discovered or registered with is a plain connect problem.
+          if (error instanceof HttpError) throw error;
+          reportConnectorFailure("provider_start", error);
+          await tryRecord(recordMetric, { name: CONNECTOR_CONNECT, value: 1, dimensions: { connectorId, outcome: CONNECT_OUTCOMES.failed, errorCategory: "provider_start" } });
+          throw new HttpError(502, "The service could not be connected. Try connecting again.");
+        }
+      }
       const entry = entryFor(connectorId);
       await allowed(session.userId, entry);
       // Reconnecting goes straight to the account being reconnected; signing in to a

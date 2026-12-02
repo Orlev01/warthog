@@ -36,6 +36,30 @@ const curatedToolSchema = z.object({
   name: z.string().min(1),
 });
 
+// A provider-hosted tool's name, as the provider declares it. Discovery refuses any
+// other shape, so a catalogue list naming one could never match a real tool.
+export const PROVIDER_TOOL_NAME = /^[a-zA-Z0-9_.-]{1,100}$/;
+
+const providerToolNames = z
+  .array(z.string().regex(PROVIDER_TOOL_NAME))
+  .max(200)
+  .refine((names) => new Set(names).size === names.length, "Tool names must be unique");
+
+// Settings for a provider-hosted (provider_mcp) entry (provider-mcp-client ADR
+// amendment, 2 December 2026). Strict: a mistyped key is refused at boot rather than
+// silently dropped, because a dropped allowlist would quietly offer every tool.
+//   - protocol: pin the MCP protocol version (absent = today's legacy negotiation).
+//   - sign_in:  "none" connects without any sign-in (absent = OAuth, as today).
+//   - tools:    the only provider tools Warthog offers or calls for this entry.
+//   - reads:    the tools Warthog's catalogue authors have checked only read; each
+//               counts as a read only if the provider also marks it read-only.
+const providerMcpSettingsSchema = z.strictObject({
+  protocol: z.enum(["2026-07-28"]).optional(),
+  sign_in: z.enum(["oauth", "none"]).optional(),
+  tools: providerToolNames.optional(),
+  reads: providerToolNames.optional(),
+});
+
 // The zod schema for one catalogue entry (a connector). Exported so a boot loader
 // (a later task) can validate every data file against it.
 export const catalogueEntrySchema = z.object({
@@ -55,6 +79,33 @@ export const catalogueEntrySchema = z.object({
   // The service can send a message on a plain GET (e.g. ntfy's /<topic>/publish?message=),
   // so its general request tool treats EVERY request as a change (read-side protection).
   get_is_change: z.boolean().optional(),
+  provider_mcp: providerMcpSettingsSchema.optional(),
+}).superRefine((entry, ctx) => {
+  const settings = entry.provider_mcp;
+  if (!settings) return;
+  if (entry.auth_kind !== "provider_mcp") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["provider_mcp"],
+      message: "Only a provider-hosted entry can carry provider_mcp settings",
+    });
+    return;
+  }
+  if (settings.sign_in === "none" && !settings.tools) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["provider_mcp", "tools"],
+      message: "A service without sign-in must list the tools it offers",
+    });
+  }
+  const allowed = settings.tools ? new Set(settings.tools) : undefined;
+  if (settings.reads && (!allowed || settings.reads.some((name) => !allowed.has(name)))) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["provider_mcp", "reads"],
+      message: "Every declared read must also be an allowed tool",
+    });
+  }
 });
 
 export type CatalogueEntry = z.infer<typeof catalogueEntrySchema>;

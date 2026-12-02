@@ -26,6 +26,11 @@ const ID_KEY_EXACT = /^(?:id|ids|etag|e_tag|kind|key|uuid|guid|href|url|uri|self
 // camelCase / snake_case identifier suffixes (case-sensitive, so a prose key like "chat" is not caught).
 const ID_KEY_SUFFIX = /(?:Id|_id|Ids|_ids|Token|_token|Time|DateTime|Url|_url|Uri|Link|_link|At|_at|Tag)$/;
 const LINK_KEY = /(?:url|uri|link|href)$/i;
+
+/** Whether a JSON key names an identifier, timestamp, address or opaque token: never prose. */
+export function isIdentifierKey(key: string): boolean {
+  return ID_KEY_EXACT.test(key) || ID_KEY_SUFFIX.test(key);
+}
 // Keys holding a pre-authenticated download address for the item itself.
 const DOWNLOAD_KEY = /^@(?:microsoft\.graph|content)\.downloadurl$/i;
 // Keys (lower-cased, letters only) naming a number that identifies the person or an account,
@@ -48,7 +53,7 @@ function walk(value: unknown, key: string | undefined, depth: number, counts: Js
     return IDENTIFIER_MASK;
   }
   if (typeof value === "string") {
-    if (key !== undefined && (ID_KEY_EXACT.test(key) || ID_KEY_SUFFIX.test(key))) {
+    if (key !== undefined && isIdentifierKey(key)) {
       const stripped = stripInvisible(value);
       counts.hiddenCharacters += stripped.removed;
       if (!open && LINK_KEY.test(key) && isSignInUrl(stripped.text)) {

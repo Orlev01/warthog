@@ -87,6 +87,32 @@ describe("outgoingMail and outgoingDetail", () => {
       { kind: "provider", arguments: [{ key: "to", preview: "x@y.z" }, { key: "note", preview: "hi" }] });
     assert.equal(outgoingDetail({ tool: "remember", connector: null, params: { text: "x" } }), undefined);
   });
+
+  it("shows a provider tool's nested fields, so a checkout's buyer and address are on the card", () => {
+    const detail = outgoingDetail({ tool: "shop__create_checkout", connector: "shop", requiresApproval: true, providerHosted: true, params: { arguments: {
+      shop: "buymobile.com.au",
+      checkout: { line_items: [{ item: { id: "gid://shopify/ProductVariant/44093682909299" }, quantity: 1 }] },
+      buyer: { email: "person@example.com", first_name: "Sam" },
+      fulfillment: { destinations: [{ street_address: "1 George St", postal_code: "2000", address_country: "AU" }] },
+    } } });
+    assert.equal(detail?.kind, "provider");
+    const fields = Object.fromEntries((detail as { arguments: { key: string; preview: string }[] }).arguments.map((a) => [a.key, a.preview]));
+    assert.equal(fields["buyer.email"], "person@example.com");
+    assert.equal(fields["fulfillment.destinations.0.street_address"], "1 George St");
+    assert.equal(fields["checkout.line_items.0.item.id"], "gid://shopify/ProductVariant/44093682909299");
+  });
+
+  it("shows what a provider read held by a rule would send, though reads need no approval", () => {
+    const detail = outgoingDetail({ tool: "shop__search_catalog", connector: "shop", requiresApproval: false, providerHosted: true, params: { arguments: { catalog: { query: "headphones" } } } });
+    assert.deepEqual(detail, { kind: "provider", arguments: [{ key: "catalog.query", preview: "headphones" }] });
+  });
+
+  it("bounds what a provider card shows", () => {
+    const wide = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`field${i}`, "y".repeat(400)]));
+    const detail = outgoingDetail({ tool: "shop__update_cart", connector: "shop", requiresApproval: true, providerHosted: true, params: { arguments: wide } }) as { arguments: { key: string; preview: string }[] };
+    assert.ok(detail.arguments.length <= 40);
+    assert.ok(detail.arguments.reduce((n, a) => n + a.key.length + a.preview.length, 0) <= 5_000);
+  });
 });
 
 describe("requestSentence for outgoing email and invitations", () => {

@@ -95,6 +95,9 @@ export interface AgentCall {
   readonly readLevel?: ReadLevel;
   readonly unknownSemantics?: boolean;
   readonly requiresApproval?: boolean;
+  // Run by a provider-hosted service (Notion, Shop, …): its results are written by others
+  // even when the call runs without approval (a declared read). Server-owned.
+  readonly providerHosted?: boolean;
   // The tool always asks the person first, whatever the agent may do alone (a LinkedIn post).
   // Unlike `requiresApproval`, its effect is known, so rules match it as written.
   readonly alwaysAsk?: boolean;

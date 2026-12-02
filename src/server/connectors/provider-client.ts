@@ -8,6 +8,7 @@ import {
   type StoredOAuthClientInformation,
   type Tool,
 } from "@modelcontextprotocol/client";
+import { PROVIDER_TOOL_NAME } from "../../domain/catalogue/schema";
 import { createGuardedFetch } from "../http/guarded-fetch";
 
 // Stored inside the owner's encrypted connection credentials. The verifier and
@@ -18,11 +19,17 @@ export interface ProviderState {
   discovery?: OAuthDiscoveryState;
   verifier?: string;
   tools?: Tool[];
+  // The server the state was issued for (the catalogue entry's base_url at connect time).
+  serverUrl?: string;
 }
-interface Settings {
+export interface Settings {
   serverUrl: string;
   publicBaseUrl: string;
   state?: string;
+  // The catalogue entry's pinned MCP protocol; absent keeps the legacy negotiation.
+  protocol?: "2026-07-28";
+  // The catalogue entry needs no sign-in: no OAuth, and no credential ever sent.
+  anonymous?: boolean;
 }
 const MAX_BYTES = 1_048_576;
 const TIMEOUT_MS = 15_000;
@@ -193,6 +200,17 @@ export async function finishProviderAuthorization(
   delete state.verifier;
 }
 
+/** A service without sign-in must never receive a credential: refuse the request
+ * rather than send one, whatever the SDK or a stored state would attach. */
+function withoutCredentials(request: typeof fetch): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const outgoing = new Request(input, init);
+    if (outgoing.headers.has("authorization"))
+      throw new Error("A service without sign-in was about to receive a credential");
+    return request(outgoing);
+  }) as typeof fetch;
+}
+
 export async function useProviderClient<T>(
   settings: Settings,
   state: ProviderState,
@@ -203,8 +221,11 @@ export async function useProviderClient<T>(
   const transport = new StreamableHTTPClientTransport(
     new URL(settings.serverUrl),
     {
-      authProvider: oauthProvider(settings, state, save),
-      fetch: request,
+      // No sign-in: no auth provider, so a 401 can never start discovery or registration.
+      ...(settings.anonymous
+        ? {}
+        : { authProvider: oauthProvider(settings, state, save) }),
+      fetch: settings.anonymous ? withoutCredentials(request) : request,
       requestInit: { redirect: "error" },
       reconnectionOptions: {
         maxRetries: 0,
@@ -214,9 +235,18 @@ export async function useProviderClient<T>(
       },
     },
   );
+  // A pinned service speaks only that revision (no probe-and-fallback). The call that
+  // runs must be exactly the one approved, so input_required answers are never
+  // fulfilled and re-sent automatically.
   const client = new Client(
     { name: "Warthog", version: "1" },
-    { capabilities: {} },
+    settings.protocol
+      ? {
+          capabilities: {},
+          versionNegotiation: { mode: { pin: settings.protocol } },
+          inputRequired: { autoFulfill: false },
+        }
+      : { capabilities: {} },
   );
   try {
     await client.connect(transport, { timeout: TIMEOUT_MS });
@@ -224,6 +254,27 @@ export async function useProviderClient<T>(
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+/** Call one discovered tool. On a pinned service the stored declaration is passed so
+ * the SDK neither re-lists tools nor re-sends after a header-mismatch refusal; its
+ * output schema is dropped so a result is never refused after the change has run. */
+export async function callProviderTool(
+  settings: Settings,
+  state: ProviderState,
+  request: typeof fetch,
+  save: () => Promise<void>,
+  tool: Tool,
+  args: Record<string, unknown>,
+) {
+  return useProviderClient(settings, state, request, save, (client) =>
+    client.callTool(
+      { name: tool.name, arguments: args },
+      settings.protocol
+        ? { timeout: TIMEOUT_MS, toolDefinition: { ...tool, outputSchema: undefined } }
+        : { timeout: TIMEOUT_MS },
+    ),
+  );
 }
 
 export async function discoverProviderTools(
@@ -243,7 +294,7 @@ export async function discoverProviderTools(
       });
       for (const tool of page.tools) {
         if (
-          !/^[a-zA-Z0-9_.-]{1,100}$/.test(tool.name) ||
+          !PROVIDER_TOOL_NAME.test(tool.name) ||
           seen.has(tool.name) ||
           JSON.stringify(tool).length > 32_000
         )

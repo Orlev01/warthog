@@ -85,7 +85,9 @@ MCP does not establish that its integration has passed a live Warthog test.
 Outbound provider MCP now uses the pinned SDK with encrypted, session-bound OAuth
 state, authenticated discovery, refresh, reconnect and approved calls. See
 [the provider MCP decision](provider-mcp-client.md). Provider tools always require
-approval because their effect annotations are untrusted. Each real provider still
+approval because their effect annotations are untrusted. (Amended 2 December 2026: a tool the
+catalogue declares a read, and the provider also marks read-only, follows the reading setting
+instead, such as searching Shop.) Each real provider still
 needs authenticated acceptance before being labelled verified.
 
 [Resource audiences](resource-audiences.md) adds arbitrary per-memory audiences,

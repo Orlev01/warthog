@@ -3,9 +3,21 @@
 const locallyTested = new Set([
   "google-gmail", "google-calendar", "google-drive",
   "microsoft-outlook-mail", "microsoft-outlook-calendar", "microsoft-onedrive",
+  "shop",
 ]);
+// Shop needs no sign-in, so its live record has no identity, refresh or revoke to observe
+// (docs/audit/shop-connector-acceptance-2026-12-02.md).
+const shopLive = {
+  testedAt: "2026-12-02",
+  client: "Warthog MCP dispatch",
+  operations: ["connect", "tools/list", "search_catalog", "lookup_catalog"],
+  connect: "observed", identity: "not_applicable", read: "observed",
+  writeApproval: "observed", error: "unverified", refresh: "not_applicable",
+  reconnect: "unverified", revoke: "not_applicable",
+};
 export function connectorVerification(id: string) {
   const gmail = id === "google-gmail";
+  const shop = id === "shop";
   return {
     local: locallyTested.has(id) ? "protocol_tested" as const : "configured" as const,
     live: gmail ? {
@@ -15,8 +27,9 @@ export function connectorVerification(id: string) {
       connect: "observed", identity: "unverified", read: "observed",
       writeApproval: "unverified", error: "unverified", refresh: "unverified",
       reconnect: "unverified", revoke: "unverified",
-    } : null,
+    } : shop ? shopLive : null,
     label: gmail ? "Live search/read verified 12 Nov 2026 · sending not verified"
+      : shop ? "Live search verified 2 Dec 2026 · buying not verified"
       : locallyTested.has(id) ? "Protocol tested locally · live verification not recorded"
       : "Configured integration · live verification not recorded",
   };

@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { createConnectorRuntime } from "./runtime";
 import { loadConfig } from "../config";
 import { createDb, loadMigrations, runMigrations } from "../db/index";
 import { createUser } from "../db/users";
 import { createConnection, getConnectionById, getConnectionCredentials } from "../db/connections";
 import { scheduleConnectionRefresh } from "./jobs";
+import { HttpError } from "../http/validate";
+import { localAesKeyWrapper } from "../crypto/key-wrapper";
 
 const config = loadConfig({ NODE_ENV: "test", PUBLIC_BASE_URL: "https://app.example.test", WEBAUTHN_RP_ID: "example.test",
   DATABASE_URL: "pglite:memory", WARTHOG_HMAC_KEY: Buffer.alloc(32, 11).toString("base64"), WARTHOG_DEV_KEK: Buffer.alloc(32, 12).toString("base64"),
@@ -210,5 +212,24 @@ test("with two rows for one Google account, Reconnect renews the row clicked, on
     const second = await runtime.complete({ ...runtime.take(session, plainState)!, userId: user.id, state: plainState, code: "code" });
     assert.equal(second.id, older.id);
     assert.equal((await db.query("SELECT id FROM connections WHERE user_id = $1", [user.id])).rows.length, 2, "no third row");
+  } finally { await db.close(); }
+});
+
+test("a provider-hosted service that can't be reached gives a plain connect problem, recorded as a failed connect", async () => {
+  const db = await createDb("pglite:memory");
+  try {
+    await runMigrations(db, await loadMigrations());
+    const user = await createUser(db, { email: "provider-down@example.test", wrappedDek: await localAesKeyWrapper(config.devKek!).wrap(randomBytes(32)) });
+    const session = { id: "s", userId: user.id, createdAt: now, lastSeenAt: now, steppedUpAt: now };
+    const metrics: { name: string; dimensions?: Record<string, unknown> }[] = [];
+    const runtime = createConnectorRuntime({
+      db, config, clock: { now: () => now },
+      fetch: (async () => new Response(null, { status: 503 })) as typeof fetch,
+      recordMetric: async (metric) => { metrics.push(metric); },
+    });
+    await assert.rejects(runtime.begin(session, "notion"), (error: unknown) => error instanceof HttpError && error.status === 502);
+    assert.deepEqual(metrics.map((m) => m.dimensions), [{ connectorId: "notion", outcome: "failed", errorCategory: "provider_start" }]);
+    // A refusal Warthog itself makes (an unknown connection) still reads as itself.
+    await assert.rejects(runtime.begin(session, "notion", "00000000-0000-4000-8000-000000000000"), (error: unknown) => error instanceof HttpError && error.status === 404);
   } finally { await db.close(); }
 });

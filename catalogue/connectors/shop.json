@@ -1,0 +1,44 @@
+{
+  "id": "shop",
+  "name": "Shop",
+  "aliases": [
+    "shop app",
+    "shop.com",
+    "shop by shopify",
+    "shopify stores",
+    "shopify shopping",
+    "shop on shopify"
+  ],
+  "category": "shopping",
+  "auth_kind": "provider_mcp",
+  "base_url": "https://mcp.shop.com",
+  "auth": {},
+  "provider_mcp": {
+    "protocol": "2026-07-28",
+    "sign_in": "none",
+    "tools": [
+      "search_catalog",
+      "lookup_catalog",
+      "get_product",
+      "search_locations",
+      "lookup_locations",
+      "get_cart",
+      "get_checkout",
+      "create_cart",
+      "update_cart",
+      "create_checkout",
+      "update_checkout",
+      "ask_business"
+    ],
+    "reads": [
+      "search_catalog",
+      "lookup_catalog",
+      "get_product",
+      "search_locations",
+      "lookup_locations",
+      "get_cart",
+      "get_checkout"
+    ]
+  },
+  "instructions": "Shop needs no sign-in. Your agents can search products from Shopify stores, including many Australian shops with prices in Australian dollars, find a shop's stores, and set up a cart or checkout. Looking things up follows your reading setting. Asking a shop a question, and making or changing a cart or checkout, always ask you first. Shop never takes payment here: to buy, your agent opens the shop's own checkout page and pays with a card you release to it in Warthog. Your Shop account, orders and Shop Pay aren't available through Warthog."
+}

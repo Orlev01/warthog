@@ -18,7 +18,7 @@ import {
   REPORT_TOOLS,
   TOOL_KINDS,
 } from "@/domain/activity/category";
-import { READ_ONLY_TOOLS } from "./tool-effects";
+import { readOnlyTools } from "./tool-effects";
 
 // Push a value onto the statement's bound values and return its placeholder.
 export type Bind = (value: unknown) => string;
@@ -33,7 +33,7 @@ export function categoryCaseSql(bind: Bind): string {
     WHEN kind = ANY(${bind(REJECTED_KINDS)}::text[]) THEN 'rejected'
     WHEN kind = ANY(${bind(ACCESS_KINDS)}::text[]) THEN 'access'
     WHEN kind = ANY(${bind(ACCOUNT_KINDS)}::text[]) THEN 'account'
-    WHEN kind = ANY(${toolKinds}) AND tool = ANY(${bind(READ_ONLY_TOOLS)}::text[]) THEN 'read'
+    WHEN kind = ANY(${toolKinds}) AND tool = ANY(${bind(readOnlyTools())}::text[]) THEN 'read'
     WHEN kind = ANY(${toolKinds}) THEN 'change'
     ELSE 'other' END`;
 }
