@@ -22,7 +22,7 @@
 //                  even when the inbox ran it on approval; while another caller is
 //                  still running it, the agent keeps waiting;
 //   denied/expired → a refusal;
-//   more_detail  → the person's question.
+//   more_detail  → the person's question, and that a changed request is a new one.
 //
 // A SERVER module built purely from its INJECTED seams (db, keyWrapper, clock,
 // sleep, executeApprovedHold): it reads no `process.env` and holds no secret
@@ -55,6 +55,12 @@ const MAX_WAIT_SECONDS = 50;
 // What a still-pending result tells the agent to do next.
 const STILL_PENDING_NEXT =
   "The person hasn't decided yet. Call check_approval again with this approval_id to keep waiting, until expires_at. Don't send the request again.";
+
+// What a more_detail result tells the agent to do next. The person didn't approve: they asked a
+// question or for changes (30 Nov 2026: a different invitation title). The house rule says not to
+// send a pending request again, so this says plainly that a changed request is what they want.
+const MORE_DETAIL_NEXT =
+  "The person hasn't approved this, and it won't go ahead as it is. Their words are in question. If they asked for changes, make the request again with those changes: it's a new request, and it waits for their approval again. If they asked you something, answer them in your reply, and make the request again only once they want it to go ahead.";
 
 // How long to wait between re-reads of a still-pending approval. Kept well below
 // the ceiling so a decision that arrives mid-wait is picked up promptly.
@@ -100,7 +106,7 @@ export type CheckApprovalResult =
   | { status: "approved" | "released"; approval_id: string; next: "collect_release" }
   | { status: "refused"; reason: string }
   | { status: "failed" | "unknown"; reason: string }
-  | { status: "more_detail"; approval_id: string; question: string };
+  | { status: "more_detail"; approval_id: string; question: string; next: string };
 
 // One reading of an approval for a connection, without waiting: none of this agent's, still
 // pending, or decided with its outcome. An MCP task's `tasks/get` reads through it
@@ -206,7 +212,7 @@ export function createCheckApprovalTool(deps: CheckApprovalDeps): CheckApprovalT
       case "expired":
         return decided({ status: "refused", reason: EXPIRED });
       case "more_detail":
-        return decided({ status: "more_detail", approval_id: approval.id, question: approval.question ?? "" });
+        return decided({ status: "more_detail", approval_id: approval.id, question: approval.question ?? "", next: MORE_DETAIL_NEXT });
     }
   }
 

@@ -179,7 +179,12 @@ const NOTICES: Record<string, InboxNotice> = {
   denied: { tone: "success", text: "Denied. The agent won't go ahead." },
   // A card or protected detail handed over on this device (UI/UX audit W-02).
   released: { tone: "success", text: "Handed over. The agent can collect it once, and the request is now under History." },
-  asked: { tone: "success", text: "We've asked the agent for more detail." },
+  // Warthog can't wake an agent: it sees the question the next time it checks (30 Nov 2026,
+  // when ChatGPT's reply had already ended and "We've asked the agent" claimed more than that).
+  asked: {
+    tone: "success",
+    text: "Question saved. The agent sees it the next time it checks with Warthog. If it doesn't come back to you, ask it in its chat to check Warthog.",
+  },
   question_required: {
     tone: "error",
     text: "Type a question for the agent first. Nothing was sent, and the request is still waiting.",
