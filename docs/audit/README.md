@@ -1,5 +1,13 @@
 # Warthog comprehensive engineering audit
 
+**Shop connector, 2 December:** main `6c82395` runs as `warthog--r46822455039a1`. PR #83 adds
+Shop (find and buy from Shopify stores, no sign-in), points Shopify at its store-admin server, and
+applies the card-data guard to every provider-hosted tool. Source/main CI passed. Production probes
+passed 99/99 before and 100/100 after. No migrations (99). The scan newly reports `fast-xml-parser`
+CVE-2026-141469 (MEDIUM), which was already present before this release; a lockfile bump is the
+follow-up. The production smoke test is pending until Shop is connected. See the
+[release record](shop-connector-release-2026-12-02.md).
+
 **Claude Code loopback redirect, 1 December:** main `78178a1` runs as `warthog--r46592867318a1`.
 PR #80 lets a loopback redirect URI name any port (RFC 8252 §7.3), so Claude Code (CIMD, portless
 `http://localhost/callback`) can connect instead of getting "We can't connect this agent".

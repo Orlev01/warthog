@@ -1,4 +1,25 @@
-# Delivery status — 1 December 2026 (Claude Code loopback redirect)
+# Delivery status — 2 December 2026 (Shop connector)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`6c823950e6ec74bffdb9d396e310821c07a51b15` runs as `warthog--r46822455039a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas. Temporary runner cleanup is verified.
+
+- **PR #83:**
+  - Adds Shop: find and buy from Shopify stores without a sign-in. Reads run freely; questions
+    to shops, carts and checkouts need approval.
+  - Points Shopify at its store-admin server.
+  - Applies the card-data guard to every provider-hosted tool.
+  - Adds the privacy policy's Shopping through Shop section.
+- **Verification:** source/main CI passed. Production probes passed 99/99 before and 100/100 after.
+- **Open:**
+  - The production smoke test (connect Shop, one `shop__search_catalog` read).
+  - A `fast-xml-parser` lockfile bump to 5.12.1 (CVE-2026-141469, already present before this
+    release).
+
+No migrations (99). See the [release record](docs/audit/shop-connector-release-2026-12-02.md).
+
+# Earlier delivery status — 1 December 2026 (Claude Code loopback redirect)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
