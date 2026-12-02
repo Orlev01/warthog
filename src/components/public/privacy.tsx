@@ -227,6 +227,19 @@ export function Privacy({ links = RELATIVE_LINKS }: { links?: PublicLinks } = {}
             LinkedIn settings, under permitted services.
           </p>
         </PublicSection>
+
+        <PublicSection id="shop" title="Shopping through Shop">
+          <p>
+            If you connect Shop, what your agents look for goes to Shopify, which runs Shop, and to
+            the shop concerned: search words, your country or postcode, the items, and any delivery
+            address or email your agent adds to a cart or checkout. A question to a shop is sent
+            only after you approve it, and so is every cart or checkout. Shop needs no sign-in, so
+            Warthog keeps no Shop credentials and doesn&apos;t connect to your Shop account, orders
+            or Shop Pay. You pay on the shop&apos;s own checkout page with a card you release to
+            your agent; Shopify and the shop handle that payment under their own policies. Carts
+            and checkouts your agent made stay with Shop after you disconnect.
+          </p>
+        </PublicSection>
       </PublicPanel>
     </PublicPage>
   );

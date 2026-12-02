@@ -337,3 +337,12 @@ test("the LinkedIn section says what Warthog reads, that every post waits for ap
   assert.match(markup, /can&#x27;t read your feed, connections, messages or job history/);
   assert.match(markup, /60 days/);
 });
+
+test("the Shop section says what goes to Shopify and the shop, that nothing is sent unapproved, and that Warthog keeps no Shop credentials", () => {
+  const markup = renderToStaticMarkup(<Privacy />).replace(/\s+/g, " ");
+  assert.match(markup, /id="shop"/);
+  assert.match(markup, /search words, your country or postcode, the items, and any delivery address or email/);
+  assert.match(markup, /A question to a shop is sent only after you approve it/);
+  assert.match(markup, /Warthog keeps no Shop credentials/);
+  assert.match(markup, /You pay on the shop&#x27;s own checkout page/);
+});
