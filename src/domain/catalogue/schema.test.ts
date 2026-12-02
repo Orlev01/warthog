@@ -395,3 +395,89 @@ test("a valid entry carries no issues (the ok branch has none to report)", () =>
   // On the ok branch there is an entry and no issues list to inspect.
   if (r.ok) assert.ok(r.entry, "the accepted entry is returned");
 });
+
+// ===========================================================================
+// The optional `provider_mcp` block (provider-mcp-client ADR amendment, 2 Dec 2026):
+// a per-entry protocol pin, a sign-in mode, an allowlist of the provider's tools and
+// the operator-declared reads. Strict, so a mistyped key is refused at boot rather
+// than silently dropped (a dropped allowlist would quietly expose every tool).
+// ===========================================================================
+
+function shopEntry(): Record<string, unknown> {
+  return {
+    ...validEntry("provider_mcp"),
+    id: "shop",
+    name: "Shop",
+    base_url: "https://mcp.shop.com",
+    provider_mcp: {
+      protocol: "2026-07-28",
+      sign_in: "none",
+      tools: ["search_catalog", "get_product", "create_cart"],
+      reads: ["search_catalog", "get_product"],
+    },
+  };
+}
+
+test("a provider_mcp entry may carry the provider_mcp block", () => {
+  const r = validateCatalogueEntry(shopEntry());
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.deepEqual(r.entry.provider_mcp, {
+      protocol: "2026-07-28",
+      sign_in: "none",
+      tools: ["search_catalog", "get_product", "create_cart"],
+      reads: ["search_catalog", "get_product"],
+    });
+  }
+});
+
+test("an entry without the provider_mcp block parses exactly as before", () => {
+  const r = validateCatalogueEntry(validEntry("provider_mcp"));
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.entry.provider_mcp, undefined);
+});
+
+test("the provider_mcp block is refused on an entry that is not provider_mcp", () => {
+  const e = { ...shopEntry(), auth_kind: "api_key", auth: authFor("api_key") };
+  assertRejectedAt(e, ["provider_mcp"]);
+});
+
+test("only the 2026-07-28 protocol can be pinned", () => {
+  const e = shopEntry();
+  (e.provider_mcp as Record<string, unknown>).protocol = "2025-11-25";
+  assertRejectedAt(e, ["provider_mcp", "protocol"]);
+});
+
+test("an unknown key in the provider_mcp block is refused, not dropped", () => {
+  const e = shopEntry();
+  (e.provider_mcp as Record<string, unknown>).hidden = ["get_account"];
+  const r = reject(e);
+  assert.ok(r.issues.some((issue) => issue.path[0] === "provider_mcp"));
+});
+
+test("provider tool names must match the provider tool-name pattern", () => {
+  for (const bad of ["", "a/b", "x".repeat(101), "has space"]) {
+    const e = shopEntry();
+    (e.provider_mcp as Record<string, unknown>).tools = ["search_catalog", bad];
+    assertRejectedAt(e, ["provider_mcp", "tools", 1]);
+  }
+});
+
+test("a duplicated tool name is refused", () => {
+  const e = shopEntry();
+  (e.provider_mcp as Record<string, unknown>).tools = ["search_catalog", "search_catalog"];
+  assertRejectedAt(e, ["provider_mcp", "tools"]);
+});
+
+test("every declared read must also be an allowed tool", () => {
+  const e = shopEntry();
+  (e.provider_mcp as Record<string, unknown>).reads = ["search_catalog", "get_account"];
+  assertRejectedAt(e, ["provider_mcp", "reads"]);
+});
+
+test("a service without sign-in must list the tools it offers", () => {
+  const e = shopEntry();
+  delete (e.provider_mcp as Record<string, unknown>).tools;
+  delete (e.provider_mcp as Record<string, unknown>).reads;
+  assertRejectedAt(e, ["provider_mcp", "tools"]);
+});

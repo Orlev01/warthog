@@ -11,5 +11,5 @@
   "auth": {
     "header": "Authorization: Bearer {api_key}"
   },
-  "instructions": "Sign in to eBay, open the API or Developer settings, and create a personal OAuth user token in the eBay Developers Program. Copy it and paste it into Warthog here — it is stored encrypted and is never shown again. For the exact steps, see the provider's documentation at https://developer.ebay.com/api-docs/static/rest-request-components.html."
+  "instructions": "eBay has no lasting personal key. In the eBay Developers Program, create a user access token for your own eBay account and paste it here — it is stored encrypted and is never shown again. eBay ends that token after two hours, so this suits a one-off look; after that, disconnect and paste a new one. For the exact steps, see the provider's documentation at https://developer.ebay.com/develop/guides/sell/authorization."
 }

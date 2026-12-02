@@ -443,7 +443,9 @@ export function createResultGuard(deps: ResultGuardDeps = {}): ResultGuard {
     }
     // A file Warthog couldn't read showed nothing anyone wrote.
     if (call.tool === DRIVE_READ_TEXT) return /"unreadable":true/.test(String(result.body)) ? undefined : { service, kind: "file" };
-    if (call.requiresApproval) return { service, kind: "content" };
+    // A provider-hosted tool's results are written by others, even a declared read that ran
+    // without approval (Shop's product text), so they open the recently-read window too.
+    if (call.requiresApproval || call.providerHosted) return { service, kind: "content" };
     // A read (GET/HEAD — even through a service where every request counts as a change, like
     // ntfy) of a service that carries other people's messages or bookings.
     if (call.tool === `${call.connector}__request`) {
