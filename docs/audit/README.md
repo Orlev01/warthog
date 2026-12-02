@@ -1,5 +1,12 @@
 # Warthog comprehensive engineering audit
 
+**Ask for more detail, 2 December:** main `030031c` runs as `warthog--r46826264693a1`. PR #82
+gives agents a `next` after the person asks for more detail on a held request (make the request again
+with their changes as a new hold, or answer their question), points the house rule to it, makes the
+Inbox say the agent sees the question when it next checks with Warthog, and counts the person in an
+invite's guest line. Source/main CI passed. Production probes passed 100/100 before and after. No
+migrations (99); the scan was unchanged. See the [release record](approval-more-detail-release-2026-12-02.md).
+
 **Shop connector, 2 December:** main `6c82395` runs as `warthog--r46822455039a1`. PR #83 adds
 Shop (find and buy from Shopify stores, no sign-in), points Shopify at its store-admin server, and
 applies the card-data guard to every provider-hosted tool. Source/main CI passed. Production probes

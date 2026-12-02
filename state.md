@@ -1,4 +1,25 @@
-# Delivery status — 2 December 2026 (Shop connector)
+# Delivery status — 2 December 2026 (ask for more detail)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`030031c52d8aaa7a0fd7de67132271e5b26f8c57` runs as `warthog--r46826264693a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas. Temporary runner cleanup is verified.
+
+- **PR #82:**
+  - After "Ask for more detail", check_approval and MCP Tasks give the agent the person's words and a
+    `next`: make the request again with their changes (a new hold), or answer their question.
+  - The house rule points to it; production get_context returns the new line.
+  - The Inbox says the agent sees the question the next time it checks with Warthog.
+  - An invite's guest line counts the person ("4 guests plus you", or "including you").
+- **Verification:** source/main CI passed. Production probes passed 100/100 before and after. The
+  scan was unchanged.
+- **Open:**
+  - A real-app check: an agent gets a more-detail answer and sends a changed request.
+  - The Shop smoke test and the `fast-xml-parser` 5.12.1 bump from the Shop connector release.
+
+No migrations (99). See the [release record](docs/audit/approval-more-detail-release-2026-12-02.md).
+
+# Earlier delivery status — 2 December 2026 (Shop connector)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
