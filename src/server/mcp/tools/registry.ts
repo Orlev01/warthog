@@ -99,6 +99,10 @@ export interface ConnectorToolDeclaration {
   // The general request tool of a service that can send a message on a GET: every request,
   // GET included, is classified as a change (catalogue `get_is_change`).
   readonly getIsChange?: boolean;
+  // A tool run by a provider-hosted service: its results are written by others even when it
+  // runs without approval (a declared read), so read-side checks and the approval card treat
+  // it as provider-hosted whatever its class.
+  readonly providerHosted?: boolean;
 }
 
 // Connector id → its (unqualified) tools, by bare name or full declaration. The resolver
@@ -486,6 +490,7 @@ function buildConnectorTool(
         requiresApproval: declaration.requiresApproval,
         ...(declaration.alwaysAsk ? { alwaysAsk: true } : {}),
         unknownSemantics: isRequest || declaration.requiresApproval,
+        ...(declaration.providerHosted ? { providerHosted: true } : {}),
         messageChannel: declaration.messageChannel,
         recipients,
         // It sends to other people: an email, an invitation that has guests, or a write

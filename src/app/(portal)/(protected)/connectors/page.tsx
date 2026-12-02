@@ -156,7 +156,11 @@ async function reconnectAction(formData:FormData):Promise<void> {
   const connection=await getConnectionById(db,session.userId,id);
   if(!connection) redirect(backTo(formData,"connect-problem"));
   let target=backTo(formData,"connect-problem");
-  try {target=(await createConnectorRuntime({config:loadConfig(),db}).begin(session,connection.connectorId,id)).url;} catch {}
+  try {target=(await createConnectorRuntime({config:loadConfig(),db}).begin(session,connection.connectorId,id)).url;}
+  catch (error) {
+    // A connect problem reads as one (logged and counted by the runtime); a genuine fault rethrows.
+    if (!(error instanceof HttpError)) throw error;
+  }
   redirect(target);
 }
 

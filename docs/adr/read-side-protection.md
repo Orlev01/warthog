@@ -208,7 +208,9 @@ Every executed connector result passes `resultGuard.review(call, result)` in the
   - Drive file text;
   - GET and HEAD reads through an email, messaging or calendar service's general request tool
     (ntfy included);
-  - provider results, which are always approved first.
+  - provider results, which are always approved first, and since 2 December 2026 also a provider
+    tool's declared read that ran without approval (Shop's search; see the
+    [provider MCP decision](provider-mcp-client.md)).
 - **What doesn't:** general-request reads of the person's own tools (Todoist and similar).
 
 **What it changes:**

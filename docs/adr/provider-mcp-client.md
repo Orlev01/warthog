@@ -50,3 +50,65 @@ carried no `client_name`. Its library (Cloudflare's OAuth provider) requires a n
 only the grant types a document lists. The document now carries `client_name: "Warthog"`,
 `grant_types: ["authorization_code", "refresh_token"]` and `response_types: ["code"]`. That matches
 the metadata Warthog already sends when it registers by Dynamic Client Registration (DCR).
+
+## Amendment, 2 December 2026: services without sign-in, a protocol per service, and declared reads
+
+Shop ([its decision](shop-connector.md)) needed three things this client didn't do. A catalogue
+entry can now carry an optional, strict `provider_mcp` block. A mistyped key is refused at boot,
+not dropped.
+
+**`protocol: "2026-07-28"`.** It pins that MCP revision; Shop refuses the 2025 `initialize`.
+- The SDK client runs with `versionNegotiation: { pin }`, with no probe-and-fallback, so entries
+  without the field keep today's legacy handshake byte for byte.
+- `inputRequired.autoFulfill` is off, so an `input_required` answer fails rather than being
+  fulfilled and re-sent: what runs is exactly what was approved.
+- Calls pass the stored tool as `toolDefinition`. That stops the SDK re-listing tools and
+  re-sending after a header-mismatch refusal. Its `outputSchema` is dropped, so a result is never
+  refused after a change has run.
+
+**`sign_in: "none"`.**
+- Connecting discovers the tools directly, outside any transaction. It stores them with no
+  credential and no registration, on the person's one connection for that service (connecting
+  again refreshes it).
+- Calls go without an auth provider. A guard refuses any request that would carry an
+  `Authorization` header, whatever a stored state holds. Being sign-in-free is read from the
+  catalogue, never from whether tokens are stored.
+- Calls run without the per-connection row lock (there is nothing to rotate).
+- A provider failure never marks the connection "Reconnect needed".
+- The browser callback refuses such an entry.
+
+**`tools`, an allowlist.** Only these provider tools are offered or called, checked both when
+listing and when a held call finally runs. It is required with `sign_in: "none"`, so a tool the
+provider adds later never appears by itself.
+
+**`reads`, declared reads.** Provider annotations stay untrusted on their own. A tool counts as a
+read only when the catalogue lists it in `reads` **and** the provider's own listing marks it
+`readOnlyHint: true` and not `destructiveHint: true`. That is the brief's rule ("reads only when
+the provider itself marks it read-only"), plus Warthog's own check.
+- A declared read follows the agent's reading setting like a curated read.
+- Its semantics are known (it reads and sends nothing), so the conservative widening of conditional
+  and message rules, applied "when a provider cannot supply trustworthy effect metadata", doesn't
+  apply to it. Rules on the service or the tool still refuse it.
+- Every other provider tool still counts as a change and always asks.
+- Classification happens when tools are listed, so a catalogue deploy re-classifies existing
+  connections.
+
+**Also:**
+- **Results read without approval.** Every provider-hosted call carries `providerHosted`. Its
+  results open the recently-read window even when it ran without approval, and its approval card
+  shows its arguments: nested fields as dotted paths, at most 40 fields and 5,000 characters.
+- **Schema size.** The provider's schema shown in a tool's description is capped at 32,000
+  characters, discovery's own per-tool limit, so it is never cut short.
+- **Card details.** A provider tool's arguments may not carry card details: a card number, or a
+  `credential`, card-number or security-code field. They are refused before any approval holds
+  them, and recorded as a rejected call. Ids and links are not read as cards, and card-shaped
+  digits inside a web address or `gid://` id are not masked in results.
+- **Server binding.** State records the server it was issued for. After an entry's `base_url`
+  moves, the old state is never presented there; the connection needs reconnecting. A test pins
+  every provider-hosted address so such a move is deliberate.
+- **Connect problems.** A provider that can't be discovered or registered with gives a plain
+  connect problem, and is logged and counted as a failed connect.
+
+**Verifying a service without sign-in** means recording a connect, anonymous discovery that lists
+every allowlisted tool, and a permitted read. Warthog's checks cover calls made through Warthog;
+they don't stop an agent reaching a sign-in-free service directly.

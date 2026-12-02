@@ -169,7 +169,10 @@ features:
     and revokes Warthog's stored access to the provider where the provider allows it. (Amended 24
     November 2026: "which agents may use it" is shown per account, and disconnecting one account
     removes only that account from every agent; the service's other accounts stay. See
-    docs/adr/several-accounts-per-agent.md.)
+    docs/adr/several-accounts-per-agent.md.) (Amended 2 December 2026: a provider-hosted connector
+    that needs no sign-in, such as Shop, connects in one step and shows the service's name in
+    place of an account; there is nothing to revoke when it is disconnected. See
+    docs/adr/shop-connector.md.)
   - >-
     Google early access — Google connectors (Gmail, Google Calendar, Google Drive) are available only
     to people whose email the founder has placed on the early-access list in Warthog's configuration
@@ -908,6 +911,7 @@ out_of_scope:
   - Billing, paid plans or payment collection for Warthog itself.
   - Enterprise features (company workspaces, single sign-on, team administration).
   - Connectors that need a paid integration platform, a paid provider plan, or a lengthy provider security review before launch — these are parked and added as reviews complete.
+  - Signing in to Shop (Shop Pay, saved addresses, orders and spend requests): Shopify doesn't grant this to other apps; Shop connects without sign-in (amended 2026-12-02, docs/adr/shop-connector.md).
   - Warthog running or paying for any AI model of its own.
   - Warthog reading or scanning a person's email or files itself to fill in life admin or About you; the person's own agent does it when they ask (amended 2026-11-23 and 2026-11-24).
   - Updating an address directly inside third-party services that offer no way to do it through a connector; the person does those, or hands them to an agent as a task.

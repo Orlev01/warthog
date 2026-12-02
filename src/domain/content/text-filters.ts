@@ -189,12 +189,28 @@ export function cardGrouped(run: string): boolean {
   return sizes.length === 3 && sizes[0] === 4 && sizes[1] === 6 && (sizes[2] === 5 || sizes[2] === 4);
 }
 
-/** Mask what is very likely a full card number: a card-scheme prefix, a valid Luhn check, and no reference wording just before it. */
+// A web address or a Shopify global id ("gid://shopify/ProductVariant/44093682909299", a
+// product link's "?variant=…"): digits inside one are an id the service needs back, never a
+// card printed for a person. Shop's variant ids can pass a card's checks (2 Dec 2026).
+const ADDRESS_START = /^(?:https?|gid):\/\//i;
+const ADDRESS_BREAK = /[\s"'<>]/;
+const ADDRESS_LOOKBACK = 512;
+
+/** Whether the digits at `offset` sit inside a web address or global id that starts before them. */
+function insideAddress(text: string, offset: number): boolean {
+  const floor = Math.max(0, offset - ADDRESS_LOOKBACK);
+  let start = offset;
+  while (start > floor && !ADDRESS_BREAK.test(text[start - 1]!)) start -= 1;
+  return ADDRESS_START.test(text.slice(start, offset));
+}
+
+/** Mask what is very likely a full card number: a card-scheme prefix, a valid Luhn check, not inside a web address or global id, and no reference wording just before it. */
 export function maskLikelyCards(text: string, counts: FilterCounts): string {
   return text.replace(CARD_CANDIDATE, (match, offset: number) => {
     const digits = match.replace(/\D/g, "");
     if (digits.length < 13 || digits.length > 19) return match;
     if (!CARD_PREFIX.test(digits) || !passesLuhn(digits) || !cardGrouped(match)) return match;
+    if (insideAddress(text, offset)) return match;
     const before = text.slice(Math.max(0, offset - 30), offset).toLowerCase();
     if (CARD_REFERENCE_WORDS.test(before)) return match;
     counts.cards += 1;

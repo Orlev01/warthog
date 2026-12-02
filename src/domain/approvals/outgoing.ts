@@ -28,6 +28,7 @@ export interface OutgoingCall {
   readonly params?: unknown;
   readonly recipients?: string | readonly string[] | null;
   readonly requiresApproval?: boolean;
+  readonly providerHosted?: boolean;
 }
 
 const MAIL_TOOLS = /^(?:google-gmail|microsoft-outlook-mail)__(?:draft|send)$/;
@@ -199,17 +200,47 @@ export function outgoingDetail(call: OutgoingCall): OutgoingDetail | undefined {
       queryKeys: query.slice(0, 20).map((key) => cleanShortText(key, 60)),
     };
   }
-  if (call.requiresApproval) {
+  if (call.requiresApproval || call.providerHosted) {
     const args = params.arguments !== null && typeof params.arguments === "object" && !Array.isArray(params.arguments)
-      ? Object.entries(params.arguments as Record<string, unknown>) : [];
-    if (!args.length) return undefined;
-    return {
-      kind: "provider",
-      arguments: args.slice(0, 12).map(([key, value]) => ({
-        key: cleanShortText(key, 60),
-        preview: cleanShortText(typeof value === "string" ? value : JSON.stringify(value) ?? "", 120),
-      })),
-    };
+      ? params.arguments : undefined;
+    if (!args) return undefined;
+    const fields: [string, unknown][] = [];
+    flattenArguments(args, "", fields, 0);
+    if (!fields.length) return undefined;
+    // What the service would receive (brief: the card shows the request a service would get):
+    // nested fields by their dotted path, so a checkout's buyer and address are visible.
+    const shown: { key: string; preview: string }[] = [];
+    let total = 0;
+    for (const [key, value] of fields) {
+      const entry = {
+        key: cleanShortText(key, PROVIDER_KEY_CHARS),
+        preview: cleanShortText(typeof value === "string" ? value : JSON.stringify(value) ?? "", PROVIDER_PREVIEW_CHARS),
+      };
+      total += entry.key.length + entry.preview.length;
+      if (total > PROVIDER_CARD_CHARS) break;
+      shown.push(entry);
+    }
+    return { kind: "provider", arguments: shown };
   }
   return undefined;
+}
+
+const PROVIDER_FIELDS = 40;
+const PROVIDER_DEPTH = 6;
+const PROVIDER_KEY_CHARS = 120;
+const PROVIDER_PREVIEW_CHARS = 300;
+const PROVIDER_CARD_CHARS = 5_000;
+
+// A provider tool's arguments as dotted paths to their values ("buyer.email",
+// "line_items.0.quantity"), bounded in count and depth; anything deeper is shown whole.
+function flattenArguments(value: unknown, path: string, into: [string, unknown][], depth: number): void {
+  if (into.length >= PROVIDER_FIELDS) return;
+  if (depth < PROVIDER_DEPTH && value !== null && typeof value === "object") {
+    const entries = Array.isArray(value) ? value.map((item, index) => [String(index), item] as const) : Object.entries(value);
+    if (entries.length) {
+      for (const [key, item] of entries) flattenArguments(item, path ? `${path}.${key}` : key, into, depth + 1);
+      return;
+    }
+  }
+  if (path) into.push([path, value]);
 }

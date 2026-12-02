@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { READ_ONLY_TOOLS, isReadOnlyTool, reversalToolFor } from "./tool-effects";
+import { READ_ONLY_TOOLS, declaredProviderReads, isReadOnlyTool, readOnlyTools, reversalToolFor } from "./tool-effects";
 import { coreToolMetadata } from "../mcp/tools/metadata";
 
 test("core tools count as reads exactly when their published MCP hint says read-only", () => {
@@ -32,4 +32,16 @@ test("Undo is offered for the real curated calendar tools, and only for them", (
   assert.equal(reversalToolFor("google_calendar__create_event"), undefined, "the stale name matches no tool");
   assert.equal(reversalToolFor("google-gmail__send"), undefined);
   assert.equal(reversalToolFor(undefined), undefined);
+});
+
+test("a provider-hosted tool the catalogue declares a read counts as a read; its other tools stay changes", () => {
+  const reads = declaredProviderReads([
+    { id: "shop", provider_mcp: { reads: ["search_catalog", "get_cart"] } },
+    { id: "notion" },
+  ]);
+  assert.deepEqual(reads, ["shop__search_catalog", "shop__get_cart"]);
+  // The live catalogue: Shop's search is a read in the audit log, its checkout is not.
+  assert.equal(isReadOnlyTool("shop__search_catalog"), true);
+  assert.equal(isReadOnlyTool("shop__create_checkout"), false);
+  assert.ok(readOnlyTools().includes("shop__search_catalog"));
 });

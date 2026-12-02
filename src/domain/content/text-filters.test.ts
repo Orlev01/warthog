@@ -204,6 +204,19 @@ describe("maskLikelyCards", () => {
     assert.equal(mask("Amex 3782 822463 10005 on file"), "Amex [card ••••0005] on file");
     assert.equal(mask("Diners 3056 930902 5904 on file"), "Diners [card ••••5904] on file");
   });
+
+  it("keeps an id inside a Shopify global id or a web address (Shop results), which a card never is", () => {
+    // 44093682909299 is a real Shop variant id (2 Dec 2026) that passes Luhn with a Visa prefix.
+    for (const text of [
+      '{"id":"gid://shopify/ProductVariant/44093682909299"}',
+      '{"url":"https://buymobile.com.au/products/jbl-tune?variant=44093682909299&utm_source=shopify"}',
+      "See https://shop.example.com/cart/44093682909299:1 to check out",
+    ]) {
+      assert.equal(mask(text), text, text);
+    }
+    // The same digits written out as a card are still a card.
+    assert.equal(mask("Card 44093682909299 on file"), "Card [card ••••9299] on file");
+  });
 });
 
 describe("cleanText", () => {

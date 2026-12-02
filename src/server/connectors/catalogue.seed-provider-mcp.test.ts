@@ -235,3 +235,66 @@ test("the provider_mcp seed loads through the boot loader: every entry is connec
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ===========================================================================
+// Provider tokens are bound to the address they were issued for (provider-mcp-client ADR
+// amendment, 2 December 2026): moving an entry's base_url strands its connections, which
+// then need reconnecting. This snapshot makes every such move a deliberate, reviewed change.
+// ===========================================================================
+
+const PROVIDER_MCP_BASE_URLS: Record<string, string> = {
+  "airtable": "https://mcp.airtable.com/mcp",
+  "asana": "https://mcp.asana.com/sse",
+  "atlassian-confluence": "https://mcp.atlassian.com/v1/confluence/sse",
+  "atlassian-jira": "https://mcp.atlassian.com/v1/sse",
+  "box": "https://mcp.box.com/mcp",
+  "canva": "https://mcp.canva.com/mcp",
+  "clickup": "https://mcp.clickup.com/mcp",
+  "cloudflare": "https://docs.mcp.cloudflare.com/sse",
+  "databricks": "https://mcp.databricks.com/mcp",
+  "datadog": "https://mcp.datadoghq.com/api/mcp",
+  "dropbox": "https://mcp.dropbox.com/mcp",
+  "github": "https://api.githubcopilot.com/mcp/",
+  "hex": "https://mcp.hex.tech/mcp",
+  "hubspot": "https://mcp.hubspot.com/anthropic",
+  "intercom": "https://mcp.intercom.com/mcp",
+  "linear": "https://mcp.linear.app/mcp",
+  "mailchimp": "https://mcp.mailchimp.com/mcp",
+  "monday": "https://mcp.monday.com/sse",
+  "notion": "https://mcp.notion.com/mcp",
+  "pagerduty": "https://mcp.pagerduty.com/mcp",
+  "paypal": "https://mcp.paypal.com/mcp",
+  "plaid": "https://api.dashboard.plaid.com/mcp",
+  "sendgrid": "https://mcp.sendgrid.com/mcp",
+  "sentry": "https://mcp.sentry.dev/mcp",
+  "shop": "https://mcp.shop.com",
+  "shopify": "https://setup.shopify.com/mcp",
+  "snowflake": "https://mcp.snowflake.com/mcp",
+  "square": "https://mcp.squareup.com/sse",
+  "stripe": "https://mcp.stripe.com",
+  "twilio": "https://mcp.twilio.com/mcp",
+  "vercel": "https://mcp.vercel.com",
+  "webflow": "https://mcp.webflow.com/sse",
+  "wix": "https://mcp.wix.com/sse",
+  "zapier": "https://mcp.zapier.com/api/mcp/mcp",
+  "zendesk": "https://mcp.zendesk.com/sse"
+};
+
+test("every provider-hosted entry's address is exactly the reviewed one", () => {
+  const actual = Object.fromEntries(
+    readProviderMcpFiles(CATALOGUE_DIR).map((f) => [String(f.parsed.id), String(f.parsed.base_url)]),
+  );
+  assert.deepEqual(actual, PROVIDER_MCP_BASE_URLS);
+});
+
+test("Shop connects without sign-in on MCP 2026-07-28; Shopify points at its store-admin server", () => {
+  const byId = new Map(readProviderMcpFiles(CATALOGUE_DIR).map((f) => [String(f.parsed.id), f.parsed]));
+  const shop = byId.get("shop")!;
+  assert.equal(shop.base_url, "https://mcp.shop.com");
+  assert.deepEqual((shop.provider_mcp as Record<string, unknown>).protocol, "2026-07-28");
+  assert.deepEqual((shop.provider_mcp as Record<string, unknown>).sign_in, "none");
+  assert.equal(byId.get("shopify")!.base_url, "https://setup.shopify.com/mcp");
+  assert.equal(byId.get("shopify")!.provider_mcp, undefined, "Shopify signs in as before");
+  const withBlock = [...byId.values()].filter((e) => e.provider_mcp !== undefined).map((e) => e.id);
+  assert.deepEqual(withBlock, ["shop"]);
+});

@@ -263,9 +263,13 @@ export function createConnectorsActions(deps: ConnectorsActionsDeps): Connectors
   function gateFor(connectorId: string, email: string): CatalogueItem["gate"] {
     return decisionFor(connectorId, email).kind;
   }
+  // The one line a service without sign-in carries (Shop): nothing to sign in to, and buying
+  // happens on the shop's own page.
+  const NO_SIGN_IN_NOTE = "No sign-in. Your agents pay on the shop's own site, with a card you release.";
   // The one line a Google tile carries for an allowlisted person: what Google's
   // unverified-app screen will say and how to get past it.
   function noteFor(connectorId: string, email: string): Pick<CatalogueItem, "note"> {
+    if (catalogue.get(connectorId)?.provider_mcp?.sign_in === "none") return { note: NO_SIGN_IN_NOTE };
     const decision = decisionFor(connectorId, email);
     return decision.kind === "connect" && decision.warning ? { note: decision.warning.unverifiedApp } : {};
   }
@@ -283,7 +287,9 @@ export function createConnectorsActions(deps: ConnectorsActionsDeps): Connectors
   function reconnectAndRename(connection: ConnectionForPage): Pick<ConnectionItem, "reconnectable" | "reconnectLabel" | "renameable"> {
     const entry = catalogue.get(connection.connectorId);
     if (entry?.auth_kind === "provider_mcp") {
-      return { reconnectable: deps.providerMcpAvailable === true, reconnectLabel: "Reconnect and refresh tools", renameable: true };
+      // A service without sign-in has nothing to reconnect: the action just refreshes its tools.
+      const label = entry.provider_mcp?.sign_in === "none" ? "Refresh tools" : "Reconnect and refresh tools";
+      return { reconnectable: deps.providerMcpAvailable === true, reconnectLabel: label, renameable: true };
     }
     if (entry?.auth_kind === "oauth2") {
       return { reconnectable: catalogue.isConnectable(entry.id) && connection.status !== "connected", reconnectLabel: "Reconnect", renameable: false };
@@ -331,7 +337,7 @@ export function createConnectorsActions(deps: ConnectorsActionsDeps): Connectors
     const timeZone = await timeZoneFor(db, userId, await dekFor(userId));
     let connections = await listConnectionsForPage(db, userId, catalogue);
     const providerTools = await deps.providerToolsets?.(userId,connections);
-    if (providerTools) connections = connections.map(connection => catalogue.get(connection.connectorId)?.auth_kind === "provider_mcp" ? {...connection,tools:(providerTools[connection.id]??[]).map(tool=>({name:tool.name,makesChange:true}))} : connection);
+    if (providerTools) connections = connections.map(connection => catalogue.get(connection.connectorId)?.auth_kind === "provider_mcp" ? {...connection,tools:(providerTools[connection.id]??[]).map(tool=>({name:tool.name,makesChange:tool.makesChange !== false}))} : connection);
     const connectedConnectors = new Set(connections.map((connection) => connection.connectorId));
 
     // Browse the catalogue (pure, in-memory — no query) across EVERY category, so each

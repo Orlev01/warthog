@@ -324,7 +324,8 @@ Redaction is a pure module with exhaustive unit tests; the activity writer and t
   loader rejects bad entries at boot. Adding an entry = a PR + deploy; no code change.
 - **Availability:** `oauth2` entries are connectable only when their client id/secret are configured;
   `api_key`/`basic` always; `provider_mcp` always (Warthog registers itself via CIMD at
-  `/oauth/client-metadata.json`, falling back to DCR).
+  `/oauth/client-metadata.json`, falling back to DCR; an entry with `provider_mcp.sign_in: "none"`
+  connects without any sign-in and stores no credential).
 - **Credentials** are stored DEK-encrypted per connection; a refresh job renews OAuth tokens before
   expiry; failures mark the connection "Reconnect needed" and notify.
 - **General request tool** per connector: `<id>__request {method, path, query, body}`; `path` is relative
@@ -339,7 +340,13 @@ Redaction is a pure module with exhaustive unit tests; the activity writer and t
   Gmail search returns checked summaries (headers + preview, ≤ 25); checked mail views are
   returned to the agent as readable text with `structuredContent`; Drive `read_text` exports
   Google Docs/Sheets and refuses binary files.
-- **Provider-hosted tools:** `readOnlyHint: true` → reads; otherwise makes changes.
+- **Provider-hosted tools:** `readOnlyHint: true` (and not destructive) **and** listed in the
+  catalogue entry's `provider_mcp.reads` → reads; otherwise makes changes and always asks. An
+  optional strict `provider_mcp` block also pins the MCP protocol (`protocol: "2026-07-28"`),
+  connects without sign-in (`sign_in: "none"`, no stored credential) and allowlists the provider's
+  tools (`tools`) ([ADR](../adr/provider-mcp-client.md), amendment of 2 December 2026). Shop
+  ([ADR](../adr/shop-connector.md)) is the first such entry; paying happens on the shop's own page
+  with a released card.
 - **Curated tools** (declared reads/changes + reversal + "sends a message" flag): Gmail (search, read,
   draft, send), Google Calendar (list, create↔delete, update), Google Drive (search, read text,
   metadata), Outlook mail (search, read, draft, send), Outlook calendar, OneDrive (search, read), plus

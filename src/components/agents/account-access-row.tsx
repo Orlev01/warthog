@@ -207,7 +207,7 @@ export function AccountAccessRow({ agentName, account, grant, defaults, defaultO
               <option value="chosen">Only the tools I tick</option>
             </Select>
             <span className="text-xs font-normal text-fg-muted">
-              With &ldquo;Only the tools I tick&rdquo;, new tools this service adds stay off until you tick them. The reading and change settings above, and your rules for all agents, still apply. Tools run by an outside provider always ask you first, because Warthog can&rsquo;t check what they do.
+              With &ldquo;Only the tools I tick&rdquo;, new tools this service adds stay off until you tick them. The reading and change settings above, and your rules for all agents, still apply. Tools run by an outside provider ask you first, because Warthog can&rsquo;t check what they do. The few Warthog has checked only look things up, such as searching Shop, and follow your reading setting.
             </span>
           </label>
 

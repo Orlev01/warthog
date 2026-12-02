@@ -53,7 +53,9 @@ own input:
   the recipient won't see, and the domains it links to.
 - **Invitation:** title, start and guests.
 - **General request:** method, path and query keys.
-- **Provider tool:** argument keys and short previews.
+- **Provider tool:** argument keys and short previews. Since 2 December 2026, nested fields show by
+  their dotted path (at most 40 fields and 5,000 characters), so a checkout's buyer and address are
+  visible ([provider MCP decision](provider-mcp-client.md)).
 
 Up front, at most three lines:
 - **The sentence** names who it goes to or what it is: "Claude wants to send an email to

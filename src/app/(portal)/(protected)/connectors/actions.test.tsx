@@ -1263,3 +1263,47 @@ test("each account says whether it can be reconnected or renamed", async () => {
     await db.close();
   }
 });
+
+test("a service without sign-in shows its declared reads as reads, says no sign-in, and offers 'Refresh tools'", async () => {
+  const db = await freshDb();
+  try {
+    const dir = makeCatalogueDir([
+      ...FIXTURE_ENTRIES,
+      {
+        id: "shop",
+        name: "Shop",
+        aliases: ["shop app"],
+        category: "shopping",
+        auth_kind: "provider_mcp",
+        base_url: "https://mcp.shop.example",
+        auth: {},
+        provider_mcp: { protocol: "2026-07-28", sign_in: "none", tools: ["search_catalog", "create_cart"], reads: ["search_catalog"] },
+      },
+    ]);
+    let catalogue: CatalogueIndex;
+    try {
+      catalogue = loadCatalogue({ dir, isOAuthClientConfigured: () => false });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const actions = createConnectorsActions({
+      db, clock: fixedClock(NOW), catalogue, dekFor, fetch: unusedFetch, googleEarlyAccess: [],
+      oauthClientConfigFor: () => STUB_OAUTH_CONFIG, providerMcpConfig: STUB_MCP_CONFIG, listProviderTools: STUB_LIST_TOOLS,
+      revokeProviderAccess: async () => {}, providerMcpAvailable: true,
+      providerToolsets: async (_userId, connections) => Object.fromEntries(connections.map((c) => [c.id, [
+        { name: "search_catalog", makesChange: false },
+        { name: "create_cart", makesChange: true },
+      ]])),
+    });
+    const userId = await makeUser(db, "shopper");
+    const shop = await seedConnection(db, userId, { connectorId: "shop", accountLabel: "Shop" });
+    const data = await actions.load(sessionFor(userId));
+    const row = data.connections.find((c) => c.id === shop.id)!;
+    assert.deepEqual(row.tools.map((t) => [t.name, t.makesChange]), [["search_catalog", false], ["create_cart", true]]);
+    assert.equal(row.reconnectLabel, "Refresh tools");
+    const tile = (await actions.load(sessionFor(userId), { query: "shop" })).groups.flatMap((g) => g.items).find((item) => item.id === "shop");
+    assert.match(tile?.note ?? "", /No sign-in/);
+  } finally {
+    await db.close();
+  }
+});
