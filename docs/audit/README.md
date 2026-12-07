@@ -1,5 +1,12 @@
 # Warthog comprehensive engineering audit
 
+**fast-xml-parser security fix, 7 December:** main `5859366` runs as `warthog--r47719388485a1`.
+PR #84 bumps `fast-xml-parser` to 5.12.1 (lockfile only) for CVE-2026-141469, the medium-severity
+XML-validator denial of service reported since the Shop connector release. Source/main CI passed.
+Production probes passed 100/100 before and after. No migrations (99); the scan has no non-OS
+findings, and its OS differences are database re-ratings only. See the
+[release record](fast-xml-parser-release-2026-12-07.md).
+
 **Ask for more detail, 2 December:** main `030031c` runs as `warthog--r46826264693a1`. PR #82
 gives agents a `next` after the person asks for more detail on a held request (make the request again
 with their changes as a new hold, or answer their question), points the house rule to it, makes the

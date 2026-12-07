@@ -1,4 +1,25 @@
-# Delivery status — 2 December 2026 (ask for more detail)
+# Delivery status — 7 December 2026 (fast-xml-parser security fix)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`58593667a6dcba9f0d8bf02d79a3fd548e8a41e3` runs as `warthog--r47719388485a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas. Temporary runner cleanup is verified.
+
+- **PR #84:** `fast-xml-parser` 5.12.0 → 5.12.1 (and its required `fast-xml-builder` 1.3.2), a
+  lockfile-only fix for CVE-2026-141469. The image scan now has no non-OS findings.
+- **Verification:** source/main CI passed. Production probes passed 100/100 before and after. The
+  configuration fingerprint was unchanged since #82.
+- **Open:**
+  - A real-app check: an agent gets a more-detail answer and sends a changed request (#82).
+  - The Shop smoke test (#83).
+  - `npm audit` reports `cross-spawn` 7.0.6 as critical. It is Windows-only and reachable only
+    through the MCP SDK's unused stdio transport, so it is left until a fix with provenance or an
+    SDK update.
+  - Dependabot PR #81 (next, pglite 0.6 and others) is still unreviewed.
+
+No migrations (99). See the [release record](docs/audit/fast-xml-parser-release-2026-12-07.md).
+
+# Earlier delivery status — 2 December 2026 (ask for more detail)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
