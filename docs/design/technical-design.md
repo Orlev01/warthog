@@ -124,7 +124,8 @@ it does not approve an unquoted paid plan or change Warthog's own authentication
 - Encrypted with the DEK (AES-256-GCM, random 96-bit nonce, `v1:` versioned envelope, the row id and
   column name as associated data): every personal-content column — low-tier vault fields, preferences,
   skills, memories, tasks, life-admin records, connector credentials (OAuth tokens, API keys), activity
-  details (redacted parameters, result summary, reason), dispute notes, household shared address,
+  details (redacted parameters, result summary, reason), dispute notes, household shared address
+  (its one current address),
   receipt files (encrypted before upload), card-only billing addresses (`card_billing_addresses`:
   a billing address the person keeps with their cards only — never listed as an identity field and
   never in agent context; an agent receives it only inside an approved card release; see
@@ -160,6 +161,14 @@ it does not approve an unquoted paid plan or change Warthog's own authentication
 ### 4.2 Device-held vault (high-tier details and cards)
 - The browser creates a random 256-bit **vault key (VK)** at first use. High-tier values and card data
   are encrypted **in the browser** with VK (AES-256-GCM, WebCrypto). The server stores ciphertext only.
+- A protected detail is a document ([vault details](../adr/vault-details.md)): its fields and the
+  person's notes are sealed together as one value (`{"v":1,"fields":{…},"notes":"…"}`); its type,
+  label and issuer (`high_tier_fields.issuer`, a country or Australian state such as `AU-NSW`) are
+  plaintext metadata. Files kept with it (`protected_files`) are sealed in the browser with VK as
+  nonce || ciphertext || tag into the private blob container, with their name and type sealed in
+  `meta`; the server stores the blob key and the size only. The owner's device fetches a detail's
+  ciphertext (and a file's sealed bytes, `GET /api/vault/files/:id`) to open it locally for viewing
+  or editing. Removing a detail, a vault reset and an account purge delete its blobs before its rows.
 - VK is stored server-side only **wrapped**, once per unlock method (`vault_unlock_methods`):
   - **Passkey PRF:** `get()` with `extensions.prf.eval.first = salt_v1` (a fixed per-person 32-byte salt),
     `userVerification: "required"`; wrapping key = HKDF-SHA256(prf output, info `warthog/vault-wrap/v1`).
@@ -178,7 +187,8 @@ it does not approve an unquoted paid plan or change Warthog's own authentication
   to `/api/approvals/:id/release`. The server holds it in the in-memory **release store** (Map, TTL
   5 minutes, single collection), never writes it to the database, logs or metrics, and records a
   **fingerprint**: HMAC-SHA256(fingerprint key = HKDF(DEK, `warthog/fp/v1`), normalised value)
-  kept 90 days.
+  kept 90 days. A document is released as JSON of its saved fields (never its notes or files),
+  built on the device; each field is fingerprinted as well as the whole value.
 
 ### 4.3 Redaction (before anything is written to activity, logs or metrics)
 1. Known secret fields by name (passwords, tokens, `authorization`, `api_key`, codes …) → `[redacted]`.

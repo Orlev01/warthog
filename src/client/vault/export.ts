@@ -24,6 +24,7 @@ import { decryptValue } from "./values";
 export interface StoredHighTierField {
   type: string;
   label: string;
+  issuer?: string | null;
   ciphertext: string;
 }
 export interface StoredCard {
@@ -49,6 +50,7 @@ export interface StoredVault {
 export interface ExportedHighTierField {
   type: string;
   label: string;
+  issuer?: string | null;
   value: string;
 }
 export interface ExportedCard {
@@ -85,6 +87,7 @@ export async function buildDeviceProtected(
     stored.highTierFields.map(async (field) => ({
       type: field.type,
       label: field.label,
+      ...(field.issuer ? { issuer: field.issuer } : {}),
       value: await decryptValue(vaultKey, field.ciphertext),
     })),
   );

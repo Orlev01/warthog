@@ -56,29 +56,25 @@ test("a card's billing address resolves from the owner's postal address or card-
   }
 });
 
-test("billing choices list current postal addresses, then card-only ones with their cards, then upcoming moves", async () => {
+test("billing choices list the person's postal addresses, then card-only ones with their cards", async () => {
   const db = await freshDb();
   try {
     const a = await makeUser(db, "choices");
     const key = randomBytes(32);
-    const now = new Date("2026-11-24T10:00:00Z");
-    const moving = await saveIdentityField(db, { userId: a, kind: "postal_address", value: "9 New Rd", movingOn: "2027-03-01" }, key);
     const home = await saveIdentityField(db, { userId: a, kind: "postal_address", value: "1 Home St" }, key);
-    const moved = await saveIdentityField(db, { userId: a, kind: "postal_address", value: "5 Past Ave", movingOn: "2026-01-01" }, key);
+    const work = await saveIdentityField(db, { userId: a, kind: "postal_address", value: "9 Work Rd" }, key);
     await saveIdentityField(db, { userId: a, kind: "email", value: "phil@example.com" }, key);
     const box = await saveCardBillingAddress(db, { userId: a, value: "PO Box 7" }, key);
     await addCard(db, card(a, "Everyday", { billingEntryId: box.id }));
 
-    const choices = await listBillingChoices(db, a, key, now, await listCards(db, a));
-    assert.deepEqual(choices.map((c) => [c.value, c.source, c.upcoming]), [
-      ["1 Home St", "postal", false],
-      ["5 Past Ave", "postal", false],
-      ["PO Box 7", "billing", false],
-      ["9 New Rd", "postal", true],
-    ]);
-    assert.equal(choices.find((c) => c.id === moving.id)!.movingOn, "2027-03-01");
+    const choices = await listBillingChoices(db, a, key, await listCards(db, a));
+    assert.deepEqual(
+      choices.map((c) => [c.value, c.source]),
+      [["1 Home St", "postal"], ["9 Work Rd", "postal"], ["PO Box 7", "billing"]],
+    );
+    assert.deepEqual(Object.keys(choices[0]!).sort(), ["id", "source", "usedBy", "value"], "a choice carries no moving date");
     assert.deepEqual(choices.find((c) => c.id === box.id)!.usedBy, ["Everyday"]);
-    assert.ok(choices.find((c) => c.id === home.id) && choices.find((c) => c.id === moved.id));
+    assert.ok(choices.find((c) => c.id === home.id) && choices.find((c) => c.id === work.id));
     assert.ok(!choices.some((c) => c.value === "phil@example.com"), "only addresses are billing choices");
   } finally {
     await db.close();

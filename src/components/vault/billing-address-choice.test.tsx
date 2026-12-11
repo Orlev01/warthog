@@ -20,9 +20,9 @@ import {
   type BillingChoiceView,
 } from "./billing-address-choice";
 
-const HOME: BillingChoiceView = { id: "home", value: "12 Banksia Street, Perth", source: "postal", upcoming: false, movingOn: null, usedBy: [] };
-const BOX: BillingChoiceView = { id: "box", value: "PO Box 12, Bondi Junction", source: "billing", upcoming: false, movingOn: null, usedBy: ["Everyday spending"] };
-const MOVING: BillingChoiceView = { id: "new", value: "9 New Road, Fremantle", source: "postal", upcoming: true, movingOn: "2027-03-01", usedBy: [] };
+const HOME: BillingChoiceView = { id: "home", value: "12 Banksia Street, Perth", source: "postal", usedBy: [] };
+const BOX: BillingChoiceView = { id: "box", value: "PO Box 12, Bondi Junction", source: "billing", usedBy: ["Everyday spending"] };
+const MOVING: BillingChoiceView = { id: "new", value: "9 New Road, Fremantle", source: "postal", usedBy: [] };
 
 function render(props: Partial<React.ComponentProps<typeof BillingAddressChoice>> = {}): string {
   return renderToStaticMarkup(
@@ -46,7 +46,8 @@ test("each saved address is a choice with where it comes from, plus 'A different
   const t = text(markup);
   assert.match(t, /12 Banksia Street, Perth From About you/);
   assert.match(t, /PO Box 12, Bondi Junction Kept with your cards · used for Everyday spending/);
-  assert.match(t, /9 New Road, Fremantle From About you · you're moving here on 1 Mar 2027/);
+  assert.match(t, /9 New Road, Fremantle From About you/);
+  assert.doesNotMatch(t, /moving here/);
   assert.match(t, /A different billing address/);
   assert.ok(!/checked=""/.test(markup), "nothing is chosen for the person");
   assert.ok(!/<select\b/.test(markup), "no dropdown");
@@ -101,7 +102,7 @@ test("the choice becomes the selection the card actions take, or a plain-words p
 
 test("a new card starts with nothing chosen (or the field, with nothing saved); a change starts on the card's address", () => {
   assert.equal(initialBillingKey([HOME, MOVING]), "");
-  assert.equal(initialBillingKey([MOVING]), "", "an address the person is moving to is never the default");
+  assert.equal(initialBillingKey([MOVING]), "", "a saved address is a tap the person makes, never a default");
   assert.equal(initialBillingKey([]), NEW_BILLING_KEY);
   assert.equal(initialBillingKey([HOME, BOX], { source: "billing", id: "box" }), choiceKey(BOX));
   assert.equal(initialBillingKey([HOME, BOX], { source: "postal", id: "gone" }), "");

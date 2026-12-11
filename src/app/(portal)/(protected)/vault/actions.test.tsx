@@ -48,7 +48,7 @@
 //
 //     // store a NEW low-tier field (value DEK-encrypted server-side) for the
 //     // session user. Owner = session.userId, never a value smuggled in the input.
-//     saveLowTierField(session, { kind; value; movingOn? }): Promise<Result>
+//     saveLowTierField(session, { kind; value }): Promise<Result>
 //
 //     // store a NEW high-tier field. The value NEVER reaches the server — only the
 //     // device-produced `ciphertext` and the plaintext metadata (type/label). This
@@ -61,9 +61,9 @@
 //     // nothing is created or removed). fieldId is validated at the boundary.
 //     raiseFieldToHighTier(session, { fieldId; type; label; ciphertext }): Promise<Result>
 //
-//     // set (or clear) the "moving on" date on the session user's own field.
-//     // Member-scoped; fieldId and the date are validated at the boundary.
-//     setMovingDate(session, { fieldId; movingOn }): Promise<Result>
+//     // (docs/adr/vault-details.md) remove an everyday detail; re-save, remove or open a
+//     // protected one; keep or remove a sealed file with it. All member-scoped, ids
+//     // validated at the boundary.
 //   }
 //
 //   Result = { ok: true } | { ok: false; reason: string }   // never a silent success
@@ -129,6 +129,7 @@ import {
 import {
   listHighTierFields,
   getHighTierCiphertext,
+  saveHighTierField as saveHighTierFieldRow,
 } from "@/server/db/high-tier-fields";
 import { saveWrappedKey, listMethods } from "@/server/db/vault-unlock-methods";
 import { HttpError } from "@/server/http/validate";
@@ -136,6 +137,8 @@ import { localAesKeyWrapper, type KeyWrapper } from "@/server/crypto/key-wrapper
 import { freshDb } from "@/test/db";
 import { addCard as storeAddCard } from "@/server/db/cards";
 import type { Db } from "@/server/db/index";
+import { createInMemoryBlobStore, type BlobStore } from "@/server/storage/blob";
+import { fixedClock } from "@/server/seams/clock";
 import type { Session } from "@/server/auth/session";
 
 // --- fixtures -----------------------------------------------------------------------
@@ -181,9 +184,10 @@ function sessionFor(userId: string): Session {
   };
 }
 
-// Build the identity actions under test with the real db + keyWrapper seams.
-function makeActions(db: Db, keyWrapper: KeyWrapper) {
-  return createIdentityActions({ db, keyWrapper });
+// Build the identity actions under test with the real db + keyWrapper seams, an in-memory
+// blob store for protected files and a clock fixed at NOW.
+function makeActions(db: Db, keyWrapper: KeyWrapper, blob: BlobStore = createInMemoryBlobStore()) {
+  return createIdentityActions({ db, keyWrapper, blob, clock: fixedClock(NOW) });
 }
 
 // Open the high-tier unlock gate for `userId` by giving the account a passphrase
@@ -229,8 +233,8 @@ const highInput = (o: Record<string, unknown>): Parameters<Actions["saveHighTier
   o as unknown as Parameters<Actions["saveHighTierField"]>[1];
 const raiseInput = (o: Record<string, unknown>): Parameters<Actions["raiseFieldToHighTier"]>[1] =>
   o as unknown as Parameters<Actions["raiseFieldToHighTier"]>[1];
-const moveInput = (o: Record<string, unknown>): Parameters<Actions["setMovingDate"]>[1] =>
-  o as unknown as Parameters<Actions["setMovingDate"]>[1];
+const fieldInput = (o: Record<string, unknown>): Parameters<Actions["removeLowTierField"]>[1] =>
+  o as unknown as Parameters<Actions["removeLowTierField"]>[1];
 
 // Assert that awaiting `fn()` rejects with a 4xx HttpError (the validation boundary).
 async function assertRejects4xx(label: string, fn: () => Promise<unknown>): Promise<void> {
@@ -497,7 +501,7 @@ test("raiseFieldToHighTier refuses a well-formed but NONEXISTENT field id and cr
   }
 });
 
-test("a malformed field id is rejected with a 4xx before any query (OBS-049) — for both raiseFieldToHighTier and setMovingDate", async () => {
+test("a malformed field id is rejected with a 4xx before any query (OBS-049) — for every action that takes one", async () => {
   const db = await freshDb();
   const keyWrapper = makeKeyWrapper();
   try {
@@ -519,8 +523,17 @@ test("a malformed field id is rejected with a 4xx before any query (OBS-049) —
           raiseInput({ fieldId: badId, type: "custom", label: "x", ciphertext: "v1:x" }),
         ),
       );
-      await assertRejects4xx(`setMovingDate(id=${JSON.stringify(badId)})`, () =>
-        actions.setMovingDate(session, moveInput({ fieldId: badId, movingOn: "2027-03-01" })),
+      await assertRejects4xx(`removeLowTierField(id=${JSON.stringify(badId)})`, () =>
+        actions.removeLowTierField(session, fieldInput({ fieldId: badId })),
+      );
+      await assertRejects4xx(`removeHighTierField(id=${JSON.stringify(badId)})`, () =>
+        actions.removeHighTierField(session, fieldInput({ fieldId: badId })),
+      );
+      await assertRejects4xx(`openHighTierField(id=${JSON.stringify(badId)})`, () =>
+        actions.openHighTierField(session, fieldInput({ fieldId: badId })),
+      );
+      await assertRejects4xx(`updateHighTierField(id=${JSON.stringify(badId)})`, () =>
+        actions.updateHighTierField(session, fieldInput({ fieldId: badId, label: "x", ciphertext: "v1:x" }) as never),
       );
     }
 
@@ -532,30 +545,22 @@ test("a malformed field id is rejected with a 4xx before any query (OBS-049) —
   }
 });
 
-test("setMovingDate sets and clears the moving-on date on the session user's own field", async () => {
+test("removeLowTierField removes the session user's own everyday detail", async () => {
   const db = await freshDb();
   const keyWrapper = makeKeyWrapper();
   try {
-    const { userId, dek } = await makeUserWithDek(db, keyWrapper, "moving");
+    const { userId, dek } = await makeUserWithDek(db, keyWrapper, "remove-own");
     const actions = makeActions(db, keyWrapper);
-    const seeded = await saveIdentityField(
-      db,
-      { userId, kind: "postal_address", value: "123 Quokka St, Perth" },
-      dek,
+    const shoe = await saveIdentityField(db, { userId, kind: "shoe_size", value: "AU 9" }, dek);
+    const name = await saveIdentityField(db, { userId, kind: "name", value: "Ada Banks" }, dek);
+
+    assert.deepEqual(await actions.removeLowTierField(sessionFor(userId), fieldInput({ fieldId: shoe.id })), { ok: true });
+    assert.deepEqual((await listIdentityFields(db, userId, dek)).map((f) => f.id), [name.id], "only the shoe size went");
+    assert.deepEqual(
+      await actions.removeLowTierField(sessionFor(userId), fieldInput({ fieldId: shoe.id })),
+      { ok: false, reason: "not_found" },
+      "removing it again finds nothing",
     );
-
-    // Set the moving-on date.
-    const set = await actions.setMovingDate(sessionFor(userId), moveInput({ fieldId: seeded.id, movingOn: "2027-03-01" }));
-    assert.equal((set as { ok: boolean }).ok, true, "setting the moving-on date succeeds");
-    let field = (await listIdentityFields(db, userId, dek)).find((f) => f.id === seeded.id);
-    assert.ok(field != null, "the address field still exists after setting its moving date");
-    assert.equal(String(field!.movingOn).slice(0, 10), "2027-03-01", "the moving-on date is stored");
-
-    // Clear it again (null).
-    const cleared = await actions.setMovingDate(sessionFor(userId), moveInput({ fieldId: seeded.id, movingOn: null }));
-    assert.equal((cleared as { ok: boolean }).ok, true, "clearing the moving-on date succeeds");
-    field = (await listIdentityFields(db, userId, dek)).find((f) => f.id === seeded.id);
-    assert.equal(field!.movingOn, null, "the moving-on date is cleared");
   } finally {
     await db.close();
   }
@@ -604,17 +609,17 @@ test("a signed-in user cannot CHANGE another person's identity by id — the oth
     await seedUnlockMethod(db, bob.userId); // Bob's gate is open — only ownership stops him
     const actions = makeActions(db, keyWrapper);
 
-    // Alice's postal address, with no moving date set.
+    // Alice's postal address.
     const alicesField = await saveIdentityField(
       db,
       { userId: alice.userId, kind: "postal_address", value: "1 Alice Ave" },
       alice.dek,
     );
 
-    // Bob, holding Alice's real field id, tries to set a moving date on it and to raise
-    // it to high tier. Both are refused (member-scoped by Bob's session id).
-    await assertSaveRejected("setMovingDate(bob → alice's field)", () =>
-      actions.setMovingDate(sessionFor(bob.userId), moveInput({ fieldId: alicesField.id, movingOn: "2030-01-01" })),
+    // Bob, holding Alice's real field id, tries to remove it and to raise it to high tier.
+    // Both are refused (member-scoped by Bob's session id).
+    await assertSaveRejected("removeLowTierField(bob → alice's field)", () =>
+      actions.removeLowTierField(sessionFor(bob.userId), fieldInput({ fieldId: alicesField.id })),
     );
     await assertSaveRejected("raiseFieldToHighTier(bob → alice's field)", () =>
       actions.raiseFieldToHighTier(
@@ -623,13 +628,11 @@ test("a signed-in user cannot CHANGE another person's identity by id — the oth
       ),
     );
 
-    // Alice's field is byte-for-byte unchanged: still low tier, still present, no moving
-    // date, value intact.
+    // Alice's field is byte-for-byte unchanged: still low tier, still present, value intact.
     const alicesLow = await listIdentityFields(db, alice.userId, alice.dek);
     const stillThere = alicesLow.find((f) => f.id === alicesField.id);
     assert.ok(stillThere != null, "Alice's field still exists");
     assert.equal(stillThere!.value, "1 Alice Ave", "Alice's value is unchanged");
-    assert.equal(stillThere!.movingOn, null, "Alice's moving date was not set by Bob");
 
     // Nothing was created for Bob (the borrowed id made him no high-tier field) and
     // Alice gained no high-tier field either.
@@ -708,21 +711,19 @@ test("malformed input is rejected with a 4xx and nothing is persisted", async ()
       actions.saveHighTierField(session, highInput({ type: "passport", label: "x" })),
     );
 
-    // Moving date: a value that is not a valid calendar date.
-    const addr = await saveIdentityField(db, { userId, kind: "postal_address", value: "2 Bad Date Rd" }, dek);
-    await assertRejects4xx("setMovingDate(invalid date)", () =>
-      actions.setMovingDate(session, moveInput({ fieldId: addr.id, movingOn: "banana" })),
+    // An everyday kind that isn't one, and a protected detail from nowhere.
+    await assertRejects4xx("saveLowTierField(unknown kind)", () =>
+      actions.saveLowTierField(session, lowInput({ kind: "blood_type", value: "O+" })),
+    );
+    await assertRejects4xx("saveHighTierField(unknown issuer)", () =>
+      actions.saveHighTierField(session, highInput({ type: "passport", label: "x", issuer: "AU-XYZ", ciphertext: "v1:x" })),
     );
 
     // Nothing was persisted by any rejected call.
     const low = await listIdentityFields(db, userId, dek);
     assert.ok(!low.some((f) => f.value === "x" || f.value === "42"), "no malformed low-tier value was stored");
     assert.deepEqual(await listHighTierFields(db, userId), [], "no malformed high-tier field was stored");
-    assert.equal(
-      low.find((f) => f.id === addr.id)!.movingOn,
-      null,
-      "the invalid moving date left the address unchanged",
-    );
+    assert.ok(!low.some((f) => f.value === "O+"), "no unknown kind was stored");
   } finally {
     await db.close();
   }
@@ -859,15 +860,14 @@ test("no ambient env secret leaks into any stored row or the loaded screen; the 
 
 // =====================================================================================
 // Review fix G1 — an existing low-tier detail can be EDITED (its value re-encrypted under
-// the owner's DEK, and a postal address's moving-on date set, kept or cleared in the same
-// save). Before this, the "About you" fields looked editable but every change was thrown
+// the owner's DEK). Before this, the "About you" fields looked editable but every change was thrown
 // away: there was no update action at all.
 // =====================================================================================
 
 const updateInput = (o: Record<string, unknown>): Parameters<Actions["updateLowTierField"]>[1] =>
   o as unknown as Parameters<Actions["updateLowTierField"]>[1];
 
-test("updateLowTierField re-saves the owner's value (decrypting to the new text) and sets, keeps or clears the moving-on date", async () => {
+test("updateLowTierField re-saves the owner's value (decrypting to the new text)", async () => {
   const db = await freshDb();
   const keyWrapper = makeKeyWrapper();
   try {
@@ -881,25 +881,11 @@ test("updateLowTierField re-saves the owner's value (decrypting to the new text)
 
     const changed = await actions.updateLowTierField(
       sessionFor(userId),
-      updateInput({ fieldId: seeded.id, value: "9 New St, Darwin", movingOn: "2027-04-02" }),
+      updateInput({ fieldId: seeded.id, value: "9 New St, Darwin" }),
     );
     assert.deepEqual(changed, { ok: true }, "the owner's edit succeeds");
-    let field = (await listIdentityFields(db, userId, dek)).find((f) => f.id === seeded.id);
+    const field = (await listIdentityFields(db, userId, dek)).find((f) => f.id === seeded.id);
     assert.equal(field?.value, "9 New St, Darwin", "the stored value decrypts to the edited text");
-    assert.equal(String(field?.movingOn).slice(0, 10), "2027-04-02", "the moving-on date is stored");
-
-    // Omitting movingOn keeps the stored date; null clears it.
-    await actions.updateLowTierField(sessionFor(userId), updateInput({ fieldId: seeded.id, value: "9 New St, Darwin NT" }));
-    field = (await listIdentityFields(db, userId, dek)).find((f) => f.id === seeded.id);
-    assert.equal(field?.value, "9 New St, Darwin NT");
-    assert.equal(String(field?.movingOn).slice(0, 10), "2027-04-02", "an omitted moving-on date is left as it was");
-
-    await actions.updateLowTierField(
-      sessionFor(userId),
-      updateInput({ fieldId: seeded.id, value: "9 New St, Darwin NT", movingOn: null }),
-    );
-    field = (await listIdentityFields(db, userId, dek)).find((f) => f.id === seeded.id);
-    assert.equal(field?.movingOn, null, "a null moving-on date clears it");
   } finally {
     await db.close();
   }
@@ -930,7 +916,7 @@ test("updateLowTierField cannot change another person's detail: not_found, and t
   }
 });
 
-test("updateLowTierField rejects a malformed id, an empty or oversized value and a non-date with a 4xx before any query", async () => {
+test("updateLowTierField rejects a malformed id or an empty or oversized value with a 4xx before any query", async () => {
   const db = await freshDb();
   const keyWrapper = makeKeyWrapper();
   try {
@@ -950,9 +936,6 @@ test("updateLowTierField rejects a malformed id, an empty or oversized value and
     );
     await assertRejects4xx("oversized value", () =>
       actions.updateLowTierField(session, updateInput({ fieldId: seeded.id, value: "x".repeat(5000) })),
-    );
-    await assertRejects4xx("banana date", () =>
-      actions.updateLowTierField(session, updateInput({ fieldId: seeded.id, value: "Ada", movingOn: "banana" })),
     );
     const field = (await listIdentityFields(db, userId, dek)).find((f) => f.id === seeded.id);
     assert.equal(field?.value, "Ada Banks", "nothing was changed by a rejected edit");
@@ -982,6 +965,132 @@ test("a postal address a card uses as its billing address can't be made protecte
 
     await db.query("UPDATE cards SET billing_address_id = NULL WHERE id = $1", [card.id]);
     assert.equal((await raise() as { ok: boolean }).ok, true, "once no card uses it, it can be made protected");
+  } finally {
+    await db.close();
+  }
+});
+
+
+// =====================================================================================
+// Vault details (docs/adr/vault-details.md): fuller everyday details with their own rules,
+// removing details, and protected documents that are opened, re-saved and removed on the
+// owner's device, with sealed files.
+// =====================================================================================
+
+test("a date of birth must be a real date, not in the future, and a sex one of its options", async () => {
+  const db = await freshDb();
+  const keyWrapper = makeKeyWrapper();
+  try {
+    const { userId, dek } = await makeUserWithDek(db, keyWrapper, "dob");
+    const actions = makeActions(db, keyWrapper);
+    const session = sessionFor(userId);
+
+    assert.deepEqual(await actions.saveLowTierField(session, lowInput({ kind: "date_of_birth", value: "1990-05-14" })), { ok: true });
+    assert.deepEqual(await actions.saveLowTierField(session, lowInput({ kind: "date_of_birth", value: "2030-01-01" })), { ok: false, reason: "invalid_value" });
+    assert.deepEqual(await actions.saveLowTierField(session, lowInput({ kind: "date_of_birth", value: "14/05/1990" })), { ok: false, reason: "invalid_value" });
+    assert.deepEqual(await actions.saveLowTierField(session, lowInput({ kind: "sex", value: "X" })), { ok: true });
+    assert.deepEqual(await actions.saveLowTierField(session, lowInput({ kind: "sex", value: "Unknown" })), { ok: false, reason: "invalid_value" });
+    assert.deepEqual(await actions.saveLowTierField(session, lowInput({ kind: "height", value: "180 cm" })), { ok: true });
+
+    const dob = (await listIdentityFields(db, userId, dek)).find((f) => f.kind === "date_of_birth")!;
+    assert.deepEqual(await actions.updateLowTierField(session, updateInput({ fieldId: dob.id, value: "2099-01-01" })), { ok: false, reason: "invalid_value" });
+    assert.deepEqual(
+      (await listIdentityFields(db, userId, dek)).map((f) => [f.kind, f.value]).sort(),
+      [["date_of_birth", "1990-05-14"], ["height", "180 cm"], ["sex", "X"]],
+    );
+  } finally {
+    await db.close();
+  }
+});
+
+test("a postal address a card bills to can't be removed until the card has another address", async () => {
+  const db = await freshDb();
+  const keyWrapper = makeKeyWrapper();
+  try {
+    const { userId, dek } = await makeUserWithDek(db, keyWrapper, "remove-billing");
+    const actions = makeActions(db, keyWrapper);
+    const home = await saveIdentityField(db, { userId, kind: "postal_address", value: "1 Home St" }, dek);
+    const card = await storeAddCard(db, { userId, brand: "Visa", lastFour: "4242", expiryMonth: 1, expiryYear: 2031, nickname: "Everyday", billingAddressId: home.id, numberCiphertext: "v1:card" });
+    const remove = () => actions.removeLowTierField(sessionFor(userId), fieldInput({ fieldId: home.id }));
+
+    assert.deepEqual(await remove(), { ok: false, reason: "billing_address_in_use" });
+    await db.query("UPDATE cards SET billing_address_id = NULL WHERE id = $1", [card.id]);
+    assert.deepEqual(await remove(), { ok: true });
+  } finally {
+    await db.close();
+  }
+});
+
+test("a protected document is saved with its issuer, opened only by its owner, re-sealed and removed with its files", async () => {
+  const db = await freshDb();
+  const keyWrapper = makeKeyWrapper();
+  const blob = createInMemoryBlobStore();
+  try {
+    const owner = await makeUserWithDek(db, keyWrapper, "doc-owner");
+    const other = await makeUserWithDek(db, keyWrapper, "doc-other");
+    await seedUnlockMethod(db, owner.userId);
+    await seedUnlockMethod(db, other.userId);
+    const actions = makeActions(db, keyWrapper, blob);
+    const mine = sessionFor(owner.userId);
+    const theirs = sessionFor(other.userId);
+
+    const saved = await actions.saveHighTierField(mine, highInput({ type: "driver_licence", label: "Driver licence (NSW)", issuer: "AU-NSW", ciphertext: "v1:LICENCE_V1" }));
+    assert.equal(saved.ok, true);
+    if (!saved.ok) return;
+    const medicare = await actions.saveHighTierField(mine, highInput({ type: "medicare_card", label: "Medicare card", issuer: "NZ", ciphertext: "v1:MEDICARE" }));
+    assert.equal(medicare.ok, true);
+
+    // A sealed file kept with it.
+    const form = { fieldId: saved.id, meta: "v1:SEALED_NAME", file: new Blob([randomBytes(64)]) };
+    assert.deepEqual(await actions.attachProtectedFile(mine, form), { ok: true });
+    assert.deepEqual(await actions.attachProtectedFile(theirs, form), { ok: false, reason: "not_found" }, "not onto someone else's detail");
+    assert.deepEqual(await actions.attachProtectedFile(mine, { ...form, file: "not a file" }), { ok: false, reason: "invalid_file" });
+
+    const screen = await actions.load(mine);
+    const licence = screen.highTierFields.find((f) => f.id === saved.id)!;
+    assert.equal(licence.issuer, "AU-NSW");
+    assert.equal(licence.fileCount, 1);
+    assert.equal(screen.highTierFields.find((f) => f.type === "medicare_card")!.issuer, "AU", "a Medicare card is always Australian");
+    assert.ok(!JSON.stringify(screen).includes("LICENCE_V1"), "the list never carries the ciphertext");
+
+    // Opening hands the owner's device the ciphertext and the files' sealed names.
+    const opened = await actions.openHighTierField(mine, fieldInput({ fieldId: saved.id }));
+    assert.equal(opened.ok, true);
+    if (!opened.ok) return;
+    assert.equal(opened.ciphertext, "v1:LICENCE_V1");
+    assert.deepEqual(opened.files.map((f) => f.meta), ["v1:SEALED_NAME"]);
+    assert.deepEqual(await actions.openHighTierField(theirs, fieldInput({ fieldId: saved.id })), { ok: false, reason: "not_found" });
+
+    // Re-sealed with a new label and issuer; the type stays.
+    const update = (session: Session) =>
+      actions.updateHighTierField(session, { fieldId: saved.id, label: "Licence", issuer: "AU-VIC", ciphertext: "v1:LICENCE_V2" });
+    assert.deepEqual(await update(theirs), { ok: false, reason: "not_found" });
+    assert.deepEqual(await update(mine), { ok: true });
+    const after = (await listHighTierFields(db, owner.userId)).find((f) => f.id === saved.id)!;
+    assert.deepEqual([after.type, after.label, after.issuer], ["driver_licence", "Licence", "AU-VIC"]);
+    assert.equal(await getHighTierCiphertext(db, owner.userId, saved.id), "v1:LICENCE_V2");
+
+    // Removing a file, then the detail; someone else's removes nothing.
+    assert.deepEqual(await actions.removeProtectedFile(theirs, { fileId: opened.files[0]!.id }), { ok: false, reason: "not_found" });
+    assert.deepEqual(await actions.removeProtectedFile(mine, { fileId: opened.files[0]!.id }), { ok: true });
+    assert.deepEqual(await actions.removeHighTierField(theirs, fieldInput({ fieldId: saved.id })), { ok: false, reason: "not_found" });
+    assert.deepEqual(await actions.removeHighTierField(mine, fieldInput({ fieldId: saved.id })), { ok: true });
+    assert.deepEqual((await listHighTierFields(db, owner.userId)).map((f) => f.type), ["medicare_card"]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("re-saving a protected detail is gated like saving one: with no unlock method nothing changes", async () => {
+  const db = await freshDb();
+  const keyWrapper = makeKeyWrapper();
+  try {
+    const { userId } = await makeUserWithDek(db, keyWrapper, "doc-gate");
+    const actions = makeActions(db, keyWrapper);
+    const field = await saveHighTierFieldRow(db, { userId, type: "passport", label: "Passport", ciphertext: "v1:OLD" });
+    const result = await actions.updateHighTierField(sessionFor(userId), { fieldId: field.id, label: "Passport", ciphertext: "v1:NEW" });
+    assert.equal(result.ok, false);
+    assert.equal(await getHighTierCiphertext(db, userId, field.id), "v1:OLD");
   } finally {
     await db.close();
   }

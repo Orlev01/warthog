@@ -82,7 +82,6 @@ test("load lists the person's own waiting suggestions, decrypted, with the sugge
       userId,
       kind: "postal_address",
       value: "12 Example St, Bondi NSW 2026",
-      movingOn: "2027-01-15",
       agentId: strangersAgent,
       source: { service: "google-calendar", date: "2026-11-01" },
     });
@@ -96,14 +95,12 @@ test("load lists the person's own waiting suggestions, decrypted, with the sugge
     const p = byId.get(phone)!;
     assert.equal(p.kind, "phone");
     assert.equal(p.value, "0412 345 678", "the value is decrypted");
-    assert.equal(p.movingOn, null);
     assert.equal(p.agentName, "Claude", "named by the person's own agent's name");
     assert.deepEqual(p.source, { service: "google-gmail", date: "2026-10-03", sender: "AGL <bills@agl.com.au>" }, "where it was found, without the message id");
     assert.ok(!p.differsFrom, "nothing of this kind is saved, so it differs from nothing");
 
     const a = byId.get(postal)!;
     assert.equal(a.value, "12 Example St, Bondi NSW 2026");
-    assert.equal(a.movingOn, "2027-01-15", "an address keeps its moving-on date");
     assert.equal(a.agentName, "An agent", "another person's agent is never named");
     assert.deepEqual(a.source, { service: "google-calendar", date: "2026-11-01" });
 
@@ -173,14 +170,14 @@ test("Add saves the suggestion as an everyday detail and removes it", async () =
   try {
     const { userId, dek } = await makeUser(db, keyWrapper, "sugg-accept");
     const agentId = await makeAgent(db, userId, "Claude");
-    const postal = await suggest(db, dek, { userId, kind: "postal_address", value: "12 Example St, Bondi NSW 2026", movingOn: "2027-01-15", agentId });
+    const postal = await suggest(db, dek, { userId, kind: "postal_address", value: "12 Example St, Bondi NSW 2026", agentId });
     const phone = await suggest(db, dek, { userId, kind: "phone", value: "0412 345 678", agentId });
     const actions = createIdentityActions({ db, keyWrapper });
 
     assert.deepEqual(await actions.acceptSuggestion(sessionFor(userId), { id: postal }), { ok: true });
 
     const fields = await listIdentityFields(db, userId, dek);
-    assert.deepEqual(fields.map((f) => [f.kind, f.value, f.movingOn]), [["postal_address", "12 Example St, Bondi NSW 2026", "2027-01-15"]]);
+    assert.deepEqual(fields.map((f) => [f.kind, f.value]), [["postal_address", "12 Example St, Bondi NSW 2026"]]);
     assert.deepEqual((await suggestionStates(db, userId)).map((s) => s.id), [phone], "the accepted suggestion is gone; the other still waits");
 
     const data = await actions.load(sessionFor(userId));

@@ -95,3 +95,40 @@ export async function decryptValue(
   );
   return decoder.decode(plaintext);
 }
+
+// A file's bytes sealed under the vault key, for a protected detail's files
+// (docs/adr/vault-details.md): the same AES-256-GCM with a fresh nonce, as raw bytes
+// `nonce || ciphertext || tag` rather than a base64 string, since a file goes to blob
+// storage as it is. Nothing readable of the file is in the result.
+export async function encryptBytes(
+  vaultKey: Uint8Array<ArrayBuffer>,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const key = await importVaultKey(vaultKey, "encrypt");
+  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+  const sealed = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, tagLength: TAG_BITS }, key, bytes),
+  );
+  const envelope = new Uint8Array(nonce.length + sealed.length);
+  envelope.set(nonce, 0);
+  envelope.set(sealed, nonce.length);
+  return envelope;
+}
+
+// The file's exact bytes back under the SAME vault key. Rejects on a too-short envelope, a
+// wrong key or a tampered file, like decryptValue.
+export async function decryptBytes(
+  vaultKey: Uint8Array<ArrayBuffer>,
+  envelope: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (envelope.length < NONCE_BYTES + TAG_BYTES) {
+    throw new Error("vault file envelope too short to hold a nonce and a full tag");
+  }
+  const key = await importVaultKey(vaultKey, "decrypt");
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: envelope.subarray(0, NONCE_BYTES), tagLength: TAG_BITS },
+    key,
+    envelope.subarray(NONCE_BYTES),
+  );
+  return new Uint8Array(plaintext);
+}

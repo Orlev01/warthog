@@ -94,7 +94,6 @@ export interface GetContextDeps {
 export interface ProfileField {
   readonly kind: string;
   readonly value: string;
-  readonly movingOn?: string;
 }
 
 // Granted context with bounded skill/memory pages and opaque continuation cursors.
@@ -190,11 +189,7 @@ export function createGetContextTool(deps: GetContextDeps): {
       const profile = permissions.identityAccess
         ? (await listIdentityFields(db, userId, dek))
             .filter((field) => vaultFieldAllowed(permissions, field.id))
-            .map((field) => ({
-              kind: field.kind,
-              value: field.value,
-              ...(field.movingOn ? { movingOn: String(field.movingOn) } : {}),
-            }))
+            .map((field) => ({ kind: field.kind, value: field.value }))
         : null;
 
       const stored = await getPreferences(db, userId, dek);

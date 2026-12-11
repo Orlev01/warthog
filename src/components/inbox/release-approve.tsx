@@ -17,6 +17,7 @@ import { createDeviceVault } from "@/client/vault/device-vault";
 import { startVaultAuthentication } from "@/client/vault/prf-ceremony";
 import { generateRecoveryPhrase } from "@/client/vault/recovery-phrase";
 import { RecoveryPhraseReveal } from "@/components/vault/vault-key-step";
+import type { ProtectedDetailType } from "@/domain/vault/protected-details";
 import {
   createReleaseFlow,
   RequestContext,
@@ -257,6 +258,14 @@ export function createReleaseApproveFlow(deps: ReleaseApproveFlowDeps): ReleaseA
     return chosenCard()?.ciphertext ?? "";
   }
 
+  // What the chosen protected detail is, so a document is handed over as its fields
+  // (docs/adr/vault-details.md). A detail the loader didn't type is handed over as it is.
+  function detailToRelease(): { type: ProtectedDetailType; issuer?: string | null; label: string } | undefined {
+    const fields = deps.request.highTierFields ?? [];
+    const chosen = fields.find((field) => field.id === state.highTierFieldId) ?? fields[0];
+    return chosen?.type ? { type: chosen.type, issuer: chosen.issuer ?? null, label: chosen.label } : undefined;
+  }
+
   // The chosen card's non-secret checkout details, handed over with the number and the
   // typed security code so the agent can complete the checkout (review fix W6). They are
   // never shown here: the picker shows only brand and last four.
@@ -299,6 +308,7 @@ export function createReleaseApproveFlow(deps: ReleaseApproveFlowDeps): ReleaseA
       fieldId: isCard ? undefined : state.highTierFieldId || deps.request.highTierFields?.[0]?.id,
       securityCode: isCard ? state.securityCode : undefined,
       card: isCard ? cardDetailsToRelease() : undefined,
+      detail: isCard ? undefined : detailToRelease(),
     });
 
     // Whatever the outcome, the passphrase and security code entered for this attempt are
@@ -519,7 +529,9 @@ function getDefaultReleaseFlow(): ReleaseFlow {
 // "this is a sensitive step".
 function releaseExplainer(request: PendingRequestView): string {
   const agent = request.agent || "the agent";
-  return `Check the details. Approving hands this to ${agent} once, and it can't be collected again.`;
+  const files =
+    request.release === "high_tier" ? " Files you keep with it and your notes stay in your vault." : "";
+  return `Check the details. Approving hands this to ${agent} once, and it can't be collected again.${files}`;
 }
 
 // Radio choices keep a full 44px target on phones and touch screens.

@@ -39,9 +39,6 @@ export interface BillingChoice {
   readonly id: string;
   readonly value: string;
   readonly source: BillingSource;
-  // A postal address the person is moving to, not yet current (it is never the default).
-  readonly upcoming: boolean;
-  readonly movingOn: string | null;
   // The nicknames of the cards that use this address.
   readonly usedBy: readonly string[];
 }
@@ -52,19 +49,6 @@ export interface BillingRef {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// A moving-on date takes effect at the start of its day (domain/address/moving.ts).
-function isUpcoming(movingOn: Date | string | null, now: Date): boolean {
-  if (movingOn === null) return false;
-  const day = typeof movingOn === "string" ? movingOn.slice(0, 10) : movingOn.toISOString().slice(0, 10);
-  const starts = new Date(`${day}T00:00:00Z`).getTime();
-  return Number.isFinite(starts) && now.getTime() < starts;
-}
-
-function movingOnText(movingOn: Date | string | null): string | null {
-  if (movingOn === null) return null;
-  return typeof movingOn === "string" ? movingOn.slice(0, 10) : movingOn.toISOString().slice(0, 10);
-}
 
 // Already-decrypted reads a caller can pass in so nothing is decrypted twice.
 export interface DecryptedBillingSources {
@@ -106,13 +90,12 @@ export async function resolveCardBilling(
   return out;
 }
 
-// Every address the person can choose for a card: current postal addresses first, then
-// card-only addresses (with the cards that use them), then addresses they're moving to.
+// Every address the person can choose for a card: their About you postal addresses first,
+// then card-only addresses (with the cards that use them).
 export async function listBillingChoices(
   db: Db,
   userId: string,
   dek: Uint8Array,
-  now: Date,
   cards: readonly CardMetadata[],
   options: DecryptedBillingSources = {},
 ): Promise<BillingChoice[]> {
@@ -125,19 +108,15 @@ export async function listBillingChoices(
       id: f.id,
       value: f.value,
       source: "postal",
-      upcoming: isUpcoming(f.movingOn, now),
-      movingOn: movingOnText(f.movingOn),
       usedBy: usedBy((c) => c.billingAddressId, f.id),
     }));
   const billing = (options.cardBillingAddresses ?? (await listCardBillingAddresses(db, userId, dek))).map<BillingChoice>((e) => ({
     id: e.id,
     value: e.value,
     source: "billing",
-    upcoming: false,
-    movingOn: null,
     usedBy: usedBy((c) => c.billingEntryId, e.id),
   }));
-  return [...postal.filter((c) => !c.upcoming), ...billing, ...postal.filter((c) => c.upcoming)];
+  return [...postal, ...billing];
 }
 
 // Serialise billing changes for one person (adding a card, changing a card's address, removing

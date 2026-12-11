@@ -40,6 +40,13 @@ export async function composeJobSeams(
   const senders = notificationSenders(config, db);
   const recordMetric = metricSeamFor(db, systemClock);
   const catalogue = getProcessCatalogue(config);
+  // The private store receipts and protected files live in (built lazily: it opens the
+  // container on the first operation, so a purge or reset with no files never touches Azure).
+  const blobStore = selectBlobStore({
+    nodeEnv: config.nodeEnv,
+    account: config.blob.account,
+    container: config.blob.container,
+  });
   return {
     db,
     getPurgeDb: config.nodeEnv === "production" ? getPurgeDb : async () => db,
@@ -49,17 +56,11 @@ export async function composeJobSeams(
     senders,
     push: senders.push,
     refresh: (target) => createConnectorRuntime({ config, db, recordMetric }).refresh(target),
-    resetExecutor: createResetExecutor(db),
+    resetExecutor: createResetExecutor(db, { blob: blobStore }),
     deletionJournal: selectDeletionJournal({ nodeEnv: config.nodeEnv, account: config.blob.account,
       container: config.blob.deletionJournalContainer }),
     rateSource: createFrankfurterRateSource({ baseUrl: config.exchangeRateBaseUrl ?? FRANKFURTER_BASE_URL, fetchImpl: fetch }),
-    // The same receipt store the life-admin page writes (built lazily: it opens the
-    // container on the first delete, so a purge with no receipts never touches Azure).
-    blobStore: selectBlobStore({
-      nodeEnv: config.nodeEnv,
-      account: config.blob.account,
-      container: config.blob.container,
-    }),
+    blobStore,
     publicBaseUrl: config.publicBaseUrl,
     operatorEmail: config.operatorEmail,
     recordMetric,

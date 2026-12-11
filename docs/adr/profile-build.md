@@ -23,7 +23,7 @@ Life admin (every category and new ones it discovers) and About you, replacing "
    (connected, and readable by it) and save records, naming only those. Provider-hosted services,
    which ask the person before every read, never count; the skill says to ask before using them.
 4. **About you as suggestions.** `save_record` takes `aboutYou` (up to 5): the person's own
-   preferred name, other email addresses, phone, postal address (with a moving date), time zone and
+   preferred name, other email addresses, phone, postal address, time zone and
    language, each with a dated source from the last 12 months, from an agent that can read About
    you. They wait in `identity_suggestions` (migration 0125), encrypted, invisible to every agent,
    until the person adds each one on About you (no "add all"); "Not mine" keeps only a match key so

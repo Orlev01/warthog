@@ -544,8 +544,9 @@ test("the job reads no process.env: a decoy secret in the environment never land
 // ===========================================================================
 // Review fix W3.2 — the purge removes what lives outside the users cascade, and one
 // failing account never stops the sweep.
-//   • Receipt files keep their ciphertext in blob storage under receipt_files.blob_key. The
-//     job deletes those blobs BEFORE the rows, so a key is never lost while its blob still
+//   • Receipt files and the files kept with protected details keep their ciphertext in blob
+//     storage (receipt_files.blob_key, protected_files.blob_key). The job deletes those blobs
+//     BEFORE the rows, so a key is never lost while its blob still
 //     exists; a blob delete that fails keeps that account (and its queue entry) for the next
 //     run.
 //   • The person's agent credentials (OAuth tokens, codes and access keys, keyed by the
@@ -570,7 +571,23 @@ async function seedReceipt(db: Db, blobs: BlobStore, userId: string, key: string
   await blobs.put(key, new Uint8Array([1, 2, 3]));
 }
 
-test("the job deletes the account's receipt blobs before its rows, and leaves other people's blobs", async () => {
+// Seed one protected detail carrying a device-sealed file whose bytes are in `blobs` under `key`
+// (docs/adr/vault-details.md).
+async function seedProtectedFile(db: Db, blobs: BlobStore, userId: string, key: string): Promise<void> {
+  const field = await db.query(
+    `INSERT INTO high_tier_fields (user_id, type, label, ciphertext)
+     VALUES ($1, 'birth_certificate', 'Birth certificate', 'v1:sealed') RETURNING id`,
+    [userId],
+  );
+  await db.query(
+    `INSERT INTO protected_files (id, user_id, field_id, blob_key, meta, size)
+     VALUES (gen_random_uuid(), $1, $2, $3, 'v1:meta', 31)`,
+    [userId, field.rows[0]!.id, key],
+  );
+  await blobs.put(key, new Uint8Array(31));
+}
+
+test("the job deletes the account's receipt and protected-file blobs before its rows, and leaves other people's blobs", async () => {
   const db = await freshDb();
   try {
     const blobs = createInMemoryBlobStore();
@@ -579,6 +596,8 @@ test("the job deletes the account's receipt blobs before its rows, and leaves ot
     await seedReceipt(db, blobs, gone, "receipts/gone-1");
     await seedReceipt(db, blobs, gone, "receipts/gone-2");
     await seedReceipt(db, blobs, kept, "receipts/kept-1");
+    await seedProtectedFile(db, blobs, gone, "vault/gone-1");
+    await seedProtectedFile(db, blobs, kept, "vault/kept-1");
     await enqueueAccountPurge(db, gone);
 
     // Each blob delete happens while the account (and so its receipt rows) still exists.
@@ -595,9 +614,12 @@ test("the job deletes the account's receipt blobs before its rows, and leaves ot
     assert.deepEqual(result.purged, [gone]);
     assert.equal(await blobs.get("receipts/gone-1"), null, "the first receipt blob is deleted");
     assert.equal(await blobs.get("receipts/gone-2"), null, "the second receipt blob is deleted");
-    assert.deepEqual(rowsAtDelete, [true, true], "blobs are deleted before the rows that name them");
+    assert.equal(await blobs.get("vault/gone-1"), null, "the protected file's blob is deleted");
+    assert.deepEqual(rowsAtDelete, [true, true, true], "blobs are deleted before the rows that name them");
     assert.equal(await countFor(db, "receipt_files", gone), 0, "the receipt rows are gone");
+    assert.equal(await countFor(db, "protected_files", gone), 0, "the protected file rows are gone");
     assert.notEqual(await blobs.get("receipts/kept-1"), null, "a bystander's blob is untouched");
+    assert.notEqual(await blobs.get("vault/kept-1"), null, "a bystander's protected file is untouched");
   } finally {
     await db.close();
   }

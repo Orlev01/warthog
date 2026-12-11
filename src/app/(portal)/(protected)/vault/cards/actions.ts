@@ -56,7 +56,6 @@ import {
   type BillingSelection,
   type ResolvedBilling,
 } from "@/server/vault/card-billing";
-import { systemClock, type Clock } from "@/server/seams/clock";
 import { createVaultUnlockActions } from "@/server/vault/unlock";
 import { systemRandom } from "@/server/seams/random";
 import type { KeyWrapper } from "@/server/crypto/key-wrapper";
@@ -68,8 +67,6 @@ import type { Session } from "@/server/auth/session";
 export interface CardsActionsDeps {
   readonly db: Db;
   readonly keyWrapper: KeyWrapper;
-  // Decides which postal addresses are still upcoming moves (never offered as a default).
-  readonly clock?: Clock;
 }
 
 // A billing-address choice the card screens offer: one of the person's About you postal
@@ -183,7 +180,6 @@ const BILLING_NOT_FOUND = { ok: false, reason: "billing_address_not_found" } as 
 
 export function createCardsActions(deps: CardsActionsDeps): CardsActions {
   const { db, keyWrapper } = deps;
-  const clock = deps.clock ?? systemClock;
 
   // Reuse the vault unlock gate (one source of truth for the policy): a card save is
   // allowed only when the person has a PRF-passkey or a passphrase — a recovery code
@@ -213,7 +209,7 @@ export function createCardsActions(deps: CardsActionsDeps): CardsActions {
     // Each source is decrypted once and shared by the cards' billing lines and the choices.
     const sources = { identityFields: fields, cardBillingAddresses: await listCardBillingAddresses(db, session.userId, dek) };
     const resolved = await resolveCardBilling(db, session.userId, cards, dek, sources);
-    const billingAddresses = await listBillingChoices(db, session.userId, dek, clock.now(), cards, sources);
+    const billingAddresses = await listBillingChoices(db, session.userId, dek, cards, sources);
     const defaultCardholderName = fields.find((field) => field.kind === "name")?.value ?? "";
     return {
       cards: cards.map((card) => ({ ...card, billing: resolved.get(card.id) ?? null })),

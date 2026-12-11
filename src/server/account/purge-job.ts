@@ -23,8 +23,9 @@
 //
 // Three things a person owns live outside that cascade, so the job removes them itself
 // (review fix W3.2; review 2026-11-23):
-//   • Receipt files keep their ciphertext in blob storage under `receipt_files.blob_key`.
-//     Every such blob is deleted BEFORE the rows, so the key is never lost while its blob
+//   • Receipt files and the files kept with protected details keep their ciphertext in blob
+//     storage (`receipt_files.blob_key`, `protected_files.blob_key`). Every such blob is
+//     deleted BEFORE the rows, so the key is never lost while its blob
 //     still exists: a blob delete that fails leaves the account (and its queue entry) for
 //     the next run, which tries again. Blob deletes are idempotent, so a retry after a
 //     partial run is safe.
@@ -78,8 +79,12 @@ async function purgeAccount(db: Db, userId: string, deps: PurgeDeps): Promise<vo
     await deps.journal.requested(userId);
     await deps.journal.completed(userId);
   }
-  const receipts = await db.query("SELECT blob_key FROM receipt_files WHERE user_id = $1", [userId]);
-  for (const row of receipts.rows) {
+  // Receipts, and the files kept with protected details (docs/adr/vault-details.md).
+  const files = await db.query(
+    "SELECT blob_key FROM receipt_files WHERE user_id = $1 UNION ALL SELECT blob_key FROM protected_files WHERE user_id = $1",
+    [userId],
+  );
+  for (const row of files.rows) {
     await deps.blobStore.delete(String(row.blob_key));
   }
   await withTransaction(db, async (tx) => {

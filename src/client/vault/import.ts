@@ -32,6 +32,7 @@ import { encryptValue } from "./values";
 export interface PlaintextHighTierField {
   type: string;
   label: string;
+  issuer?: string | null;
   value: string;
 }
 export interface PlaintextCard {
@@ -58,6 +59,7 @@ export interface DeviceProtectedSection {
 export interface SealedHighTierField {
   type: string;
   label: string;
+  issuer?: string | null;
   ciphertext: string;
 }
 export interface SealedCard {
@@ -132,6 +134,7 @@ export async function reprotectDeviceProtected(
     highTierFields.push({
       type: field.type,
       label: field.label,
+      ...(field.issuer ? { issuer: field.issuer } : {}),
       ciphertext: await encryptValue(vaultKey, field.value),
     });
   }

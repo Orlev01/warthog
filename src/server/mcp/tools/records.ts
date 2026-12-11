@@ -214,7 +214,6 @@ const aboutYouItem = z.object({
     const rule = neverKeptRule(value);
     if (rule) ctx.addIssue({ code: "custom", message: neverKeptMessage("The detail", rule) });
   }),
-  movingOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((day) => calendarDate(day) === day, "Give a real date, YYYY-MM-DD.").optional().describe("For a postal address they're moving to: the date, YYYY-MM-DD."),
   source: z.object({
     service: z.string().min(1).max(60),
     messageId: z.string().max(200).optional(),
@@ -223,7 +222,6 @@ const aboutYouItem = z.object({
   }).describe("Where you found it: required."),
 }).superRefine((item, ctx) => {
   if (item.kind === "phone" && item.value.replace(/\D/g, "").length < 6) ctx.addIssue({ code: "custom", path: ["value"], message: "Give the phone number's digits." });
-  if (item.movingOn && item.kind !== "postal_address") ctx.addIssue({ code: "custom", path: ["movingOn"], message: "Only a postal address has a moving date." });
 });
 
 export const saveRecordSchema = recordInput
@@ -920,7 +918,6 @@ async function suggestAboutYou(
       kind: item.kind,
       // Card numbers are masked, as in memories and tasks.
       value: tidyKeptText(item.value),
-      ...(item.movingOn ? { movingOn: item.movingOn } : {}),
       source: { service: item.source.service, ...(item.source.messageId ? { messageId: item.source.messageId } : {}), date: item.source.date, ...(item.source.sender ? { sender: item.source.sender } : {}) },
       agentId: connection.agentId,
     }, dek);

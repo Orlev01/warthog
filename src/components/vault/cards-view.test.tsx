@@ -728,8 +728,8 @@ test("the add-card explainer states the release as it happens, with no absolute 
 // address and can change it; a card without one says so and offers to add one.
 // ================================================================================
 
-const HOME_CHOICE = { id: "addr-home", value: "12 Banksia Street, Perth", source: "postal" as const, upcoming: false, movingOn: null, usedBy: ["Everyday spending"] };
-const BOX_CHOICE = { id: "box-1", value: "PO Box 12, Bondi Junction", source: "billing" as const, upcoming: false, movingOn: null, usedBy: ["Travel backup"] };
+const HOME_CHOICE = { id: "addr-home", value: "12 Banksia Street, Perth", source: "postal" as const, usedBy: ["Everyday spending"] };
+const BOX_CHOICE = { id: "box-1", value: "PO Box 12, Bondi Junction", source: "billing" as const, usedBy: ["Travel backup"] };
 const renderReal = (props: React.ComponentProps<typeof CardsView>) => renderToStaticMarkup(<CardsView {...props} />);
 
 test("each saved card shows its billing address, with a Change named for the card", () => {

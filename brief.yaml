@@ -301,21 +301,34 @@ features:
 
   # --- Identity vault ---
   - >-
-    Identity vault — structured fields in two tiers. Low tier (default for name, preferred name,
-    email addresses, phone numbers, postal addresses with a "moving on" date, language, time zone and
-    general preferences) is shared freely with agents the person has allowed. High tier (default for
-    date of birth, passport, driver licence, car registration and any custom field the person marks
-    high) is released only after the person approves each individual request with a step-up check.
-    The person can raise any field to high tier, may choose not to store high-tier data at all, and
-    sees, at the moment of adding a high-tier detail, a plain explanation of how it is protected and
-    who can ever read it. (Amended 24 November 2026: an agent that can read the person's About you
-    may suggest their own low-tier details: preferred name, other email addresses, phones, a postal
-    address and its moving date, time zone and language. Each suggestion names where it was found,
-    is invisible to every agent, and is added only when the person adds it; never a name, a general
-    preference, a high-tier detail or a card. See docs/adr/profile-build.md.)
+    Identity vault — structured fields in two tiers. Low tier ("everyday details": name, preferred
+    name, title, pronouns, date of birth, sex, place of birth, nationality, relationship status,
+    email addresses, phone numbers, postal addresses, emergency contact, website, occupation,
+    employer, height, weight, shoe and clothing sizes, dietary requirements, accessibility needs,
+    language, time zone and general preferences, each typed in the way its kind needs) is shared
+    freely with agents the person has allowed. High tier ("protected details") is released only after
+    the person approves each individual request with a step-up check: identity documents (passport,
+    driver licence, Medicare card, proof of age card, birth certificate, citizenship certificate,
+    visa, national ID card), car registration and any detail the person adds or marks protected. A
+    document records who issued it (a country, and for Australia a state or territory) and has the
+    fields printed on it, all optional (an Australian passport's number, names, nationality, date of
+    birth, sex, place of birth, dates of issue and expiry and authority; a licence's licence and card
+    numbers, class, conditions and dates; and so on), notes for the person only and, if they like,
+    scans or photos of it. The person can open, change and remove what they saved, raise any
+    everyday detail to protected, may choose not to store protected data at all, and sees, at the
+    moment of adding a protected detail, a plain explanation of how it is protected and who can ever
+    read it. An approved release hands the agent the document's fields, never its notes or files.
+    (Amended 24 November 2026: an agent that can read the person's About you may suggest their own
+    low-tier details: preferred name, other email addresses, phones, a postal address, time zone and
+    language. Each suggestion names where it was found, is invisible to every agent, and is added
+    only when the person adds it; never a name, a general preference, a high-tier detail or a card.
+    See docs/adr/profile-build.md. Amended 10 December 2026, founder: everyday details made fuller,
+    with the date of birth everyday by default; protected details made documents with their own
+    fields and files; the moving date and the moving-house helper removed. See
+    docs/adr/vault-details.md.)
   - >-
-    Device-held protection for high-tier data and cards — high-tier identity details and card numbers
-    are encrypted on the person's own device before they leave it, using a key only the person's
+    Device-held protection for high-tier data and cards — high-tier identity details, the files kept
+    with them and card numbers are encrypted on the person's own device before they leave it, using a key only the person's
     passkey (or, where a device cannot do that, a vault passphrase they choose) can unlock; Warthog
     stores only the encrypted form; the one-time recovery code can restore access if every passkey is
     lost; the vault page explains that if both the passkeys and the recovery code are lost, the
@@ -554,21 +567,13 @@ features:
     a task, assigns it to a specific agent or "any agent", and agents pick it up, add notes and mark
     it done; this is how one agent's findings (for example travel options) are handed to another
     agent to act on (for example booking within the rules).
-  - >-
-    Moving-house helper — when the person adds a new address with a moving date, agent context
-    returns both the current address and the upcoming one with its date until the moving date, when
-    the upcoming address automatically becomes the current one; household members sharing the
-    address see the same. (Amended 23 November 2026, founder: the moving checklist of places that
-    hold the old address is removed — "an arbitrary thing to anticipate and represent"; the person
-    updates what they need themselves, and can hand any of it to an agent as a task.)
 
   # --- Household sharing ---
   - >-
     Household — the owner invites members by email (invite link valid 7 days, up to 8 members);
     members join with their own accounts; the household can share an address record that the owner or
     any member can edit, every change notifying all members, and each member chooses either "use the
-    household address" (their vault postal address then follows the shared one, including any
-    upcoming address and moving date) or to keep their own; the owner sets a shared monthly household budget and a monthly limit per member, both in the
+    household address" (their vault postal address then follows the shared one) or to keep their own; the owner sets a shared monthly household budget and a monthly limit per member, both in the
     household currency (set by the owner, defaulting to the owner's account currency), which card
     requests from any member's agents count against (converted with the same daily reference rate
     when a request is in another currency, showing both amounts); members see the shared address, the member
@@ -581,7 +586,8 @@ features:
     Export and portability — export everything in an open, documented format (profile, skills and
     preferences as readable text files, memory, rules, tasks, life-admin records, connection list
     without secrets, the full activity history); device-protected details are exported only after a
-    step-up check and are decrypted on the device; skills export as plain text documents usable with
+    step-up check and are decrypted on the device (files kept with them, like receipt files, stay in
+    Warthog and are not part of the export); skills export as plain text documents usable with
     other AI tools. Import (Settings, offered to new accounts) reads a Warthog export into a fresh
     account: it restores profile, preferences, skills, memory, rules, tasks and life-admin records;
     device-protected details in the export are re-protected on the importing device during import;
@@ -642,8 +648,7 @@ design_ux:
     an "ask me first" rule, requests a card and a high-tier detail; the person approves each on their
     phone from a push notification. (6) Review everything in the activity feed, dispute an entry and
     undo a reversible action. (7) Write a skill and see two agents use it; see a memory one agent
-    saved used by another. (8) Change address with a moving date and hand the move's jobs to an
-    agent as tasks. (9) Invite a household member and set limits. (10) Disconnect an agent in one click and
+    saved used by another. (8) Change address and hand the move's jobs to an agent as tasks. (9) Invite a household member and set limits. (10) Disconnect an agent in one click and
     watch its next request fail. (11) Export data; delete account.
   copy: >-
     Plain Australian English, warm and direct, in the person's voice ("Your agents", "Ask me first").
@@ -665,10 +670,11 @@ design_ux:
     backup texts, and sends a test push. Step "Build your profile" (amended 24 November 2026,
     replacing "About you"): HOME — copy the prompt into Claude, which goes through the person's email,
     calendar and files through Warthog and saves what it finds to Life admin and suggests About you
-    details; the person checks each in Life admin › To check and About you › Suggested, then adds a
-    date of birth and driver licence on the VAULT identity page themselves, seeing the plain
-    explanation that these stay locked to the person's device and are only released when they
-    approve. Step "Add a card": VAULT cards — add a card, see
+    details; the person checks each in Life admin › To check and About you › Suggested, then adds
+    their date of birth and sizes as everyday details and their NSW driver licence (its licence and
+    card numbers and expiry, with a photo of the card) as a protected detail on the VAULT identity
+    page themselves, seeing the plain explanation that protected details stay locked to the person's
+    device and are only released when they approve. Step "Add a card": VAULT cards — add a card, see
     only brand and last four afterwards, with the note that the security code is never stored. Step
     "Connect a service": CONNECTORS — search the catalogue, connect Google Calendar and Gmail through
     Google's own sign-in, see each tool marked "reads" or "makes changes". Step "Connect an agent":
@@ -680,8 +686,8 @@ design_ux:
     AGENTS list shows Claude connected; repeat for ChatGPT. RULES — add "Ask me before any agent sends
     email to my manager" and a $150 per-purchase limit. SKILLS — write a "How I like updates" style
     profile and a "Travel booking" skill scoped to Claude and ChatGPT. Then, in Claude, the person
-    says they are moving. VAULT — the person changes the postal address with a moving date of
-    1 December; in LIFE ADMIN TASKS they hand "Update address with my energy provider" and "Book
+    says they are moving. VAULT — the person changes their postal address to the new one; in LIFE
+    ADMIN TASKS they hand "Update address with my energy provider" and "Book
     removalists" to Claude as tasks. Claude fetches its context (new
     address, skills, rules, tasks), saves a memory ("Moving on 1 Dec to the new address"), and asks to
     add a calendar event for moving day — the person's phone buzzes: the APPROVAL screen reads

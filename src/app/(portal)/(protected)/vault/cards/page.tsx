@@ -64,7 +64,7 @@ export default async function CardsPage({
   // The KeyWrapper (local AES outside production, Key Vault in production) lets the
   // seam unwrap the session person's own DEK to decrypt their postal addresses.
   const keyWrapper = selectKeyWrapper({ nodeEnv: config.nodeEnv, localKek: config.devKek });
-  const data = await createCardsActions({ db, keyWrapper, clock: systemClock }).load(session);
+  const data = await createCardsActions({ db, keyWrapper }).load(session);
   const returnTo = inboxReturnPath((await searchParams).returnTo);
 
   // The live add-card flow's submit seam: a server action that re-verifies the session and

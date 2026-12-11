@@ -21,7 +21,7 @@ test("a restored deleted account is removed; surviving data remains but credenti
     await db.query("INSERT INTO passkeys (user_id,credential_id,public_key,counter) VALUES ($1,'old-passkey','synthetic',0)", [survivor.id]);
     await db.query("INSERT INTO vault_unlock_methods (user_id,method,wrapped_key) VALUES ($1,'passphrase','old-envelope')", [survivor.id]);
     const result = await prepareIsolatedRestore({ db, blobs: createInMemoryBlobStore(), snapshot: snapshot(deleted.id), restorePoint: point, now });
-    assert.deepEqual(result, { deletedAccounts: 1, deletedReceiptBlobs: 0, requiresCredentialReenrollment: true, trafficMayOpen: false });
+    assert.deepEqual(result, { deletedAccounts: 1, deletedReceiptBlobs: 0, deletedProtectedFileBlobs: 0, requiresCredentialReenrollment: true, trafficMayOpen: false });
     assert.equal((await db.query("SELECT id FROM users WHERE id = $1", [deleted.id])).rows.length, 0);
     assert.equal((await db.query("SELECT wrapped_dek FROM users WHERE id = $1", [survivor.id])).rows[0]?.wrapped_dek, "retained-key");
     assert.equal((await db.query("SELECT count(*)::int AS n FROM passkeys")).rows[0]?.n, 0);

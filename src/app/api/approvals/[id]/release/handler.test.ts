@@ -556,6 +556,28 @@ test("AC1: an approved approval for the session user with a fresh step-up stores
   }
 });
 
+// Vault details (docs/adr/vault-details.md): a document is released as JSON of its fields, so
+// each field is fingerprinted too, and redaction catches its number written on its own later.
+test("a released document is fingerprinted whole and field by field", async () => {
+  const db = await freshDb();
+  try {
+    const keyWrapper = keyWrapperFor();
+    const { userId, dek } = await makePerson(db, "release-doc", keyWrapper);
+    const agentId = await makeAgentFor(db, userId);
+    const approvalId = await makeApprovedApproval(db, { userId, agentId, dek });
+    const number = `PA${randomUUID().slice(0, 7)}`;
+    const VALUE = JSON.stringify({ document: "Passport", name: "Passport (Australia)", issuedBy: "Australia", passportNumber: number, surname: "CITIZEN" });
+    const { handler } = makeHandler({ db, keyWrapper, session: sessionFor(userId, T0) });
+
+    assert2xx(await callPost(handler, releaseRequest(approvalId, { value: VALUE }), approvalId));
+    const fps = await lookupForUser(db, userId, CLOCK);
+    for (const part of [VALUE, number, "CITIZEN"]) assert.ok(fps.includes(fingerprint(dek, part)), part);
+    assert.ok(!fps.includes(fingerprint(dek, "Australia")), "who issued it is not a secret");
+  } finally {
+    await db.close();
+  }
+});
+
 test("AC1: a post without a recent step-up is rejected and releases nothing", async () => {
   const db = await freshDb();
   try {

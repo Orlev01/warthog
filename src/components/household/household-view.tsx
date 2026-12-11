@@ -54,13 +54,10 @@ export type HouseholdMemberView = {
   email?: string | null;
 };
 
-// The one shared address (decrypted). The editor edits `current`; `upcoming` /
-// `movingOn` are a planned move the read may also carry.
+// The one shared address (decrypted).
 export type SharedAddress = {
   householdId: string;
   current: string;
-  upcoming: string | null;
-  movingOn: Date | string | null;
 };
 
 // A pending ownership transfer: the member it would pass to on accept (and their email).

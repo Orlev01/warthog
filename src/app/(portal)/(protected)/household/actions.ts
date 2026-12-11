@@ -136,10 +136,7 @@ export interface HouseholdActions {
   // ANY member: edit the one shared address (encrypted under the HOUSEHOLD's data key, so
   // every member's read decrypts it and an ownership transfer never strands it). An
   // oversized value is a 4xx.
-  editSharedAddress(
-    session: Session,
-    input: { current: string; upcoming?: string | null; movingOn?: string | null },
-  ): Promise<ActionResult>;
+  editSharedAddress(session: Session, input: { current: string }): Promise<ActionResult>;
   // OWNER-only: set the shared monthly household budget (a non-numeric amount is a 4xx).
   setHouseholdBudget(session: Session, input: { monthlyBudget: number }): Promise<ActionResult>;
   // OWNER-only: set a member's monthly limit (a mis-shaped id / non-numeric amount is a 4xx).
@@ -188,8 +185,6 @@ const followSchema = z.object({ follow: z.boolean() });
 // rather than saved as a blank shared address.
 const editAddressSchema = z.object({
   current: z.string().trim().min(1).max(MAX_ADDRESS),
-  upcoming: z.string().max(MAX_ADDRESS).nullish(),
-  movingOn: z.iso.date().nullish(),
 });
 
 // The invite email's body — a fixed nudge carrying NO personal content (the link is the one
@@ -329,10 +324,7 @@ export function createHouseholdActions(deps: HouseholdActionsDeps): HouseholdAct
     return result.ok ? { ok: true } : { ok: false, reason: result.reason };
   }
 
-  async function editSharedAddress(
-    session: Session,
-    input: { current: string; upcoming?: string | null; movingOn?: string | null },
-  ): Promise<ActionResult> {
+  async function editSharedAddress(session: Session, input: { current: string }): Promise<ActionResult> {
     const parsed = parseParams(editAddressSchema, input);
     const household = await getHouseholdForMember(db, session.userId);
     if (!household) return { ok: false, reason: NOT_A_MEMBER };
@@ -343,8 +335,6 @@ export function createHouseholdActions(deps: HouseholdActionsDeps): HouseholdAct
         householdId: household.id,
         actorId: session.userId,
         current: parsed.current,
-        upcoming: parsed.upcoming ?? null,
-        movingOn: parsed.movingOn ?? null,
       },
       key,
       { notify },

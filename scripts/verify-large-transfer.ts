@@ -57,7 +57,7 @@ try {
   document = await buildExportDocument(db, source.id, dek, clock);
   // The device-export handler enriches the ordinary export with these owned
   // address references so its opaque card envelopes can be reassigned safely.
-  document.profile.fields = (await listIdentityFields(db, source.id, dek)).map(({id,kind,value,movingOn})=>({id,kind,value,movingOn}));
+  document.profile.fields = (await listIdentityFields(db, source.id, dek)).map(({id,kind,value})=>({id,kind,value}));
   document.profile.cardBillingAddresses = (await listCardBillingAddresses(db, source.id, dek)).map(({ id, value }) => ({ id, value }));
   assert.equal(document.skills.length, 1000); assert.equal(document.memory.length, 5000);
   assert.ok(document.skills.some(skill => typeof skill.text === "string" && skill.text.includes("s".repeat(21_000))));
