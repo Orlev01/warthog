@@ -44,6 +44,7 @@ test("a call with only About you suggestions saves them for the person to add, n
     const result = await t.save.handle({
       aboutYou: [
         { kind: "phone", value: "0412 345 678", source: RECENT },
+        // An agent with an older tool list may still send a moving date; it is dropped.
         { kind: "postal_address", value: "9 New Rd, Fremantle WA 6160", movingOn: "2027-03-01", source: RECENT },
       ],
     }, t.connection);
@@ -54,7 +55,7 @@ test("a call with only About you suggestions saves them for the person to add, n
     });
     const waiting = await listIdentitySuggestions(t.db, t.userId, t.dek);
     assert.deepEqual(waiting.map((item) => [item.kind, item.value]).sort(), [["phone", "0412 345 678"], ["postal_address", "9 New Rd, Fremantle WA 6160"]]);
-    assert.equal(waiting.find((item) => item.kind === "postal_address")!.movingOn, "2027-03-01");
+    assert.ok(!("movingOn" in waiting.find((item) => item.kind === "postal_address")!), "no moving date is kept");
     assert.deepEqual(await listIdentityFields(t.db, t.userId, t.dek), [], "nothing reaches About you until the person adds it");
     const context = JSON.stringify(await t.context.handle(t.connection));
     assert.ok(!context.includes("0412 345 678") && !context.includes("Fremantle"), "no agent sees a suggestion");
@@ -130,11 +131,12 @@ test("the schema refuses a name, anything for the Vault, what Warthog never keep
   assert.equal(saveRecordSchema.safeParse({}).success, false, "an empty call still needs something to save");
 });
 
-test("an impossible date, a phone without digits or a new category with no records is refused at the schema; a card number is masked", async () => {
+test("a phone without digits or a new category with no records is refused at the schema; a moving date is dropped; a card number is masked", async () => {
   const refused = (input: unknown) => saveRecordSchema.safeParse(input).success === false;
-  assert.ok(refused({ aboutYou: [{ kind: "postal_address", value: "1 Home St", movingOn: "2026-02-30", source: RECENT }] }));
   assert.ok(refused({ aboutYou: [{ kind: "phone", value: "n/a", source: RECENT }] }));
-  assert.ok(refused({ aboutYou: [{ kind: "phone", value: "0412 345 678", movingOn: "2027-01-01", source: RECENT }] }), "only an address moves");
+  const parsed = saveRecordSchema.safeParse({ aboutYou: [{ kind: "postal_address", value: "1 Home St", movingOn: "2027-01-01", source: RECENT }] });
+  assert.equal(parsed.success, true, "an older agent's moving date doesn't refuse the call");
+  assert.ok(!("movingOn" in (parsed.data!.aboutYou![0] as object)), "the moving date is stripped");
   assert.ok(refused({ aboutYou: [{ kind: "phone", value: "0412 345 678", source: RECENT }], newCategory: { label: "Rowing club", description: "d", lifeArea: "everyday", why: "w", kinds: [] } }));
 
   const t = await setup();

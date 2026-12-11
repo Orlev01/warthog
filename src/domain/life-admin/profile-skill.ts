@@ -92,7 +92,7 @@ export const PROFILE_GUIDANCE = [
     `- When something the person keeps up with doesn't fit, suggest a category as "${LIFE_ADMIN_SKILL.title}" describes (at least 3 separate emails or documents from the last 2 years). Up to 3 in this job, one per save_record call. Never one about health, religion, politics, a union, sexuality or criminal matters.`,
     "",
     "What only the person can add",
-    "- Their Vault (date of birth, passport, licence and other ID numbers) and their cards are encrypted on their device: no agent can fill them. When you find an ID document's expiry date, save it in Life admin without the number, and tell them to add the document to their Vault.",
+    "- Their date of birth, their protected details (passport, licence and other ID numbers) and their cards are theirs to add in their Vault: no agent can fill them. When you find an ID document's expiry date, save it in Life admin without the number, and tell them to add the document to their Vault.",
     "",
     "Finish",
     "- Tell the person, by category, what you saved and that it's waiting in Life admin → To check; any categories you suggested and why; the About you details you suggested or found missing; what you couldn't read (PDFs, services you weren't given) and what's left; and what only they can add.",
@@ -123,7 +123,7 @@ export function profileReference(catalogue: Catalogue, options: ProfileSkillOpti
   const aboutYou = options.aboutYou
     ? [
         "About you",
-        "- Compare what you find with the person's profile in get_context. You may suggest: preferred name, their other email addresses, phone, current postal address (with a moving date if they're about to move), time zone and language.",
+        "- Compare what you find with the person's profile in get_context. You may suggest: preferred name, their other email addresses, phone, current postal address, time zone and language.",
         "- Only their own details, from sources in the last 12 months addressed to them. Send them with save_record aboutYou: [{kind, value, source}] (up to 5 a call); each waits in About you for the person to add.",
         "- Never replace what's there: a different value waits beside it. Never their name, date of birth, or anything for the Vault.",
       ]

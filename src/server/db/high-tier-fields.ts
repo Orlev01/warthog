@@ -1,8 +1,11 @@
 // The high-tier identity aggregate's data access (brief "Identity vault" +
 // "Device-held protection"; design §4.2 "Device-held vault"). High-tier identity
-// details — date of birth, passport, driver licence, car registration and any
-// custom field the person marks high — are PERSONAL CONTENT at the top
-// sensitivity tier, released only after an approved, stepped-up request.
+// details — passports, licences, Medicare cards and the other documents of
+// `src/domain/vault/protected-details.ts`, and any detail the person makes protected —
+// are PERSONAL CONTENT at the top sensitivity tier, released only after an approved,
+// stepped-up request. A document's fields are sealed together as one value
+// (docs/adr/vault-details.md); its `issuer` (a country or Australian state) is
+// plaintext metadata like its label.
 //
 // Unlike the LOW-tier store (`identity-fields`), which the server DEK-encrypts
 // itself, high-tier values are encrypted IN THE BROWSER with the device-held
@@ -28,24 +31,21 @@
 
 import { randomUUID } from "node:crypto";
 
+import type { ProtectedDetailType } from "../../domain/vault/protected-details";
 import type { Db, Row } from "./index";
 
-// The five high-tier field types (brief: the four defaults plus custom).
-export type HighTierFieldType =
-  | "date_of_birth"
-  | "passport"
-  | "driver_licence"
-  | "car_registration"
-  | "custom";
+// The high-tier field types (the store's enum, migration 0129).
+export type HighTierFieldType = ProtectedDetailType;
 
 // What saveHighTierField records: the owner (the session's id, never a client
-// value), which high-tier field this is, its plaintext label, and the OPAQUE
-// device-produced ciphertext (VK-encrypted in the browser) the server stores
-// verbatim and never decrypts.
+// value), which high-tier field this is, its plaintext label and issuer, and the
+// OPAQUE device-produced ciphertext (VK-encrypted in the browser) the server
+// stores verbatim and never decrypts.
 export interface NewHighTierField {
   readonly userId: string;
   readonly type: HighTierFieldType;
   readonly label: string;
+  readonly issuer?: string | null;
   readonly ciphertext: string;
 }
 
@@ -56,6 +56,7 @@ export interface HighTierFieldMetadata {
   readonly userId: string;
   readonly type: HighTierFieldType;
   readonly label: string;
+  readonly issuer: string | null;
   readonly tier: "high";
 }
 
@@ -67,6 +68,7 @@ function toMetadata(row: Row): HighTierFieldMetadata {
     userId: row.user_id as string,
     type: row.type as HighTierFieldType,
     label: row.label as string,
+    issuer: (row.issuer as string | null) ?? null,
     tier: "high",
   };
 }
@@ -81,11 +83,12 @@ export async function saveHighTierField(
   input: NewHighTierField,
 ): Promise<HighTierFieldMetadata> {
   const id = randomUUID();
+  const issuer = input.issuer ?? null;
 
   await db.query(
-    `INSERT INTO high_tier_fields (id, user_id, type, label, ciphertext)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [id, input.userId, input.type, input.label, input.ciphertext],
+    `INSERT INTO high_tier_fields (id, user_id, type, label, issuer, ciphertext)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [id, input.userId, input.type, input.label, issuer, input.ciphertext],
   );
 
   return {
@@ -93,8 +96,25 @@ export async function saveHighTierField(
     userId: input.userId,
     type: input.type,
     label: input.label,
+    issuer,
     tier: "high",
   };
+}
+
+// Re-save one of `input.userId`'s own high-tier fields: its new label, issuer and the
+// device's new ciphertext (the type never changes). Member-scoped; false when no field
+// of this person has that id (nothing is changed).
+export async function updateHighTierField(
+  db: Db,
+  input: { readonly id: string; readonly userId: string; readonly label: string; readonly issuer: string | null; readonly ciphertext: string },
+): Promise<boolean> {
+  const result = await db.query(
+    `UPDATE high_tier_fields SET label = $3, issuer = $4, ciphertext = $5
+      WHERE id = $1 AND user_id = $2
+      RETURNING id`,
+    [input.id, input.userId, input.label, input.issuer, input.ciphertext],
+  );
+  return result.rows.length > 0;
 }
 
 // List ALL of `userId`'s high-tier fields as METADATA ONLY — label, type, tier,
@@ -106,7 +126,7 @@ export async function listHighTierFields(
   userId: string,
 ): Promise<HighTierFieldMetadata[]> {
   const result = await db.query(
-    `SELECT id, user_id, type, label FROM high_tier_fields WHERE user_id = $1`,
+    `SELECT id, user_id, type, label, issuer FROM high_tier_fields WHERE user_id = $1`,
     [userId],
   );
   return result.rows.map(toMetadata);

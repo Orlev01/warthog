@@ -780,7 +780,10 @@ export function createInboxActions(deps: InboxActionsDeps): InboxActions {
     for (const field of fields) {
       const ciphertext = await getHighTierCiphertext(db, userId, field.id);
       if (ciphertext === null) continue;
-      loaded.push({ type: field.type, view: { id: field.id, label: field.label, ciphertext } });
+      loaded.push({
+        type: field.type,
+        view: { id: field.id, label: field.label, ciphertext, type: field.type, issuer: field.issuer },
+      });
     }
     return loaded;
   }

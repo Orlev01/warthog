@@ -2,8 +2,8 @@
 // rendered by IdentityView; docs/adr/profile-build.md).
 //
 // When an agent has suggested details, About you shows a "Suggested by your agents" panel above
-// the everyday details: one row per suggestion with the kind, the value (an address with the date
-// they're moving there), where the agent says it found it in plain words, and whether it differs
+// the everyday details: one row per suggestion with the kind, the value, where the agent says it
+// found it in plain words, and whether it differs
 // from the detail of that kind they already have. Each row has its own Add and Not mine, plain
 // forms that post the suggestion's id (so they work before the page's JavaScript loads), with
 // names that say what they add. There is no "Add all": each one is confirmed on its own. With
@@ -25,7 +25,6 @@ const PHONE: IdentitySuggestionView = {
   id: "00000000-0000-4000-8000-000000000001",
   kind: "phone",
   value: "0412 345 678",
-  movingOn: null,
   source: { service: "google-gmail", date: "2026-10-03", sender: "AGL Energy <bills@agl.com.au>" },
   agentName: "Claude",
   differsFrom: true,
@@ -34,7 +33,6 @@ const ADDRESS: IdentitySuggestionView = {
   id: "00000000-0000-4000-8000-000000000002",
   kind: "postal_address",
   value: "Unit 4, 1234567890123456789012345678901234567890 Example Street, Bondi NSW 2026",
-  movingOn: "2027-01-15",
   source: { service: "google-calendar", date: "2026-11-01" },
   agentName: "ChatGPT",
 };
@@ -42,7 +40,6 @@ const NAME: IdentitySuggestionView = {
   id: "00000000-0000-4000-8000-000000000003",
   kind: "preferred_name",
   value: "Phil",
-  movingOn: null,
   source: { service: "microsoft-onedrive" },
   agentName: "An agent",
 };
@@ -73,12 +70,12 @@ test("the panel is titled and explains that nothing is used until the person add
   assert.match(text, /Your agent found these\. Add the ones that are right; nothing is used until you do\./);
 });
 
-test("each row shows the kind, the value and, for an address, the date they're moving there", () => {
+test("each row shows the kind and the value, and an address carries no moving date", () => {
   const text = visibleText(render([PHONE, ADDRESS, NAME]));
   assert.match(text, /Phone 0412 345 678/);
-  assert.match(text, /Postal address Unit 4, 1234567890123456789012345678901234567890 Example Street, Bondi NSW 2026 · moving here on 15 Jan 2027/);
+  assert.match(text, /Postal address Unit 4, 1234567890123456789012345678901234567890 Example Street, Bondi NSW 2026/);
   assert.match(text, /Preferred name Phil/);
-  assert.doesNotMatch(visibleText(render([PHONE])), /moving here/, "only an address with a date says it");
+  assert.doesNotMatch(text, /moving here/);
 });
 
 test("long values wrap rather than overflow", () => {

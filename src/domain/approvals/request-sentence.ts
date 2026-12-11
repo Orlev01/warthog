@@ -10,6 +10,7 @@
 
 import { humanise, toolLabel } from "../activity/describe";
 import type { OutgoingDetail } from "./outgoing";
+import { protectedTypeWords } from "../vault/protected-details";
 
 /** The fields of a held call a sentence is built from. */
 export interface RequestSummary {
@@ -48,18 +49,12 @@ export function formatMoney(amount: number, currency: string): string {
   }
 }
 
-// The brief's four default high-tier field types in words; anything else (a custom
-// field's own label) is shown as it is.
-const HIGH_TIER_FIELD_WORDS: Record<string, string> = {
-  date_of_birth: "date of birth",
-  passport: "passport",
-  driver_licence: "driver licence",
-  car_registration: "car registration",
-};
-
-/** A high-tier field code in plain words ("driver_licence" → "driver licence"). */
+/**
+ * A high-tier field code in plain words ("driver_licence" → "driver licence"); anything
+ * else (a custom detail's own label) is shown as it is.
+ */
 export function highTierFieldLabel(field: string): string {
-  return HIGH_TIER_FIELD_WORDS[field] ?? field;
+  return protectedTypeWords(field);
 }
 
 // Warthog's own change-making core tools in plain words.

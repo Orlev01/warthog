@@ -8,14 +8,15 @@
 // afterwards.
 //
 // These tests pin BEHAVIOUR (what the data-access functions DO: the stored field, the
-// list-all read, the DEK-encrypted value that round-trips only under the owner's key, the
-// optional moving-on date, who may read/write what, what a handler rejects, that every
+// list-all read, the DEK-encrypted value that round-trips only under the owner's key, who may
+// read/write what, what a handler rejects, that every
 // value is bound as a parameter), never the source text of the module or the SQL file — a
 // later rename that preserves behaviour must not redden them.
 //
 // WHY this exists (task E11-S02; brief §"Identity vault": low tier is "name, preferred
-// name, email addresses, phone numbers, postal addresses with a 'moving on' date, language,
-// time zone and general preferences", shared freely with permitted agents via get_context).
+// name, … email addresses, phone numbers, postal addresses, … language, time zone and general
+// preferences", shared freely with permitted agents via get_context; the moving-on date a
+// postal address once carried was removed by migration 0129, docs/adr/vault-details.md).
 // Low-tier identity is PERSONAL CONTENT, so each value is stored only DEK-ENCRYPTED
 // (`../crypto/envelope`, design §4.1 — "every personal-content column … low-tier vault
 // fields, preferences"): the row id is generated up front so the envelope's associated data
@@ -27,28 +28,26 @@
 // ---------------------------------------------------------------------------
 // THE PINNED CONTRACT (chosen by the tester; the implementation conforms to it).
 //
-//   type IdentityFieldKind =        // the low-tier structured field kinds (brief)
-//     | "name" | "preferred_name" | "email" | "phone"
-//     | "postal_address" | "language" | "time_zone" | "preference";
+//   type IdentityFieldKind =        // the low-tier structured field kinds (brief;
+//     | "name" | "preferred_name" | "email" | "phone"   // src/domain/vault/everyday-details.ts
+//     | "postal_address" | "language" | "time_zone" | "preference" | …;
 //
 //   interface NewIdentityField {    // what saveIdentityField records
 //     userId: string;               // the OWNER (the session's id, NEVER a client value)
 //     kind: IdentityFieldKind;      // which low-tier field this is
 //     value: string;                // the field's value — stored DEK-encrypted
-//     movingOn?: string | null;     // optional "moving on" date (postal address only), ISO
-//   }                               //   calendar date e.g. "2027-03-01"; absent ⇒ null
+//   }
 //
 //   interface IdentityField {       // a field as handed back to its owner (decrypted)
 //     id: string;                   // the field id (generated on save)
 //     userId: string;               // the owner
 //     kind: IdentityFieldKind;
 //     value: string;                // decrypted on read
-//     movingOn: Date | string | null;  // the moving-on date stored alongside, or null
 //   }
 //
 //   saveIdentityField(db, input: NewIdentityField, dek): Promise<IdentityField>
 //     • generates the id up front (so the value's envelope binds to the row), stores the
-//       value DEK-encrypted plus the optional moving-on date, and returns the IdentityField
+//       value DEK-encrypted, and returns the IdentityField
 //       assembled from its inputs (it does not depend on a RETURNING read). A person may
 //       hold several fields of the same kind (brief: "email addresses", "phone numbers",
 //       "postal addresses" are plural) — each save is its own row.
@@ -63,9 +62,7 @@
 //        and the recorded kind/value; the plaintext value never appears in a raw column
 //        (encrypted at rest) yet round-trips under the owner's DEK via listIdentityFields,
 //        which returns every one of the owner's fields decrypted.
-//   AC2 "A postal address carries an optional moving-on date stored alongside it." — a
-//        postal_address saved WITH a moving-on date returns that date from the list; one
-//        saved WITHOUT a moving-on date returns null for it.
+//   AC2 (removed 10 December 2026 with the moving date, docs/adr/vault-details.md.)
 //   AC3 "A user cannot read or write another user's identity fields (filtered by session
 //        user id)." — B never sees A's fields in a list; a handler takes the owner from the
 //        SESSION, so a userId smuggled in the body never writes under another person; the
@@ -164,19 +161,6 @@ function assertBoundNotSpliced(db: RecordingDb, probe: string): void {
   }
 }
 
-// Normalise a moving-on date (a calendar date) to a YYYY-MM-DD string regardless of whether
-// the driver hands it back as a Date (pg `date` ⇒ local-midnight Date) or an ISO string —
-// either is a reasonable representation and must not redden a test.
-function dateOnly(value: Date | string | number): string {
-  if (value instanceof Date) {
-    const y = value.getFullYear();
-    const m = String(value.getMonth() + 1).padStart(2, "0");
-    const d = String(value.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-  return String(value).slice(0, 10);
-}
-
 // Find the one listed field with this exact decrypted value (the list order is not pinned).
 function fieldWithValue(fields: IdentityFieldLike[], value: string): IdentityFieldLike | undefined {
   return fields.find((f) => f.value === value);
@@ -189,7 +173,6 @@ interface IdentityFieldLike {
   readonly userId: string;
   readonly kind: string;
   readonly value: string;
-  readonly movingOn?: Date | string | null;
 }
 
 // ===========================================================================
@@ -337,56 +320,16 @@ test("listIdentityFields returns an empty array for a person with no fields", as
   }
 });
 
-// ===========================================================================
-// AC2 — a postal address carries an optional moving-on date stored alongside it.
-// ===========================================================================
-
-test("a postal address stores and returns its optional moving-on date", async () => {
+test("a field carries only its id, owner, kind and value", async () => {
   const db = await freshDb();
   try {
-    const userId = await makeUser(db, "ac2-moving");
+    const userId = await makeUser(db, "ac2-shape");
     const dek = freshDek();
 
-    const saved = await saveIdentityField(
-      db,
-      { userId, kind: "postal_address", value: "12 Example St, Sydney NSW 2000", movingOn: "2027-03-01" },
-      dek,
-    );
-    assert.equal(dateOnly(saved.movingOn as Date | string), "2027-03-01", "save returns the moving-on date");
+    await saveIdentityField(db, { userId, kind: "postal_address", value: "99 Current Rd, Melbourne VIC 3000" }, dek);
 
-    const fields = await listIdentityFields(db, userId, dek);
-    const address = fieldWithValue(fields, "12 Example St, Sydney NSW 2000");
-    assert.ok(address, "the postal address is listed");
-    assert.equal(address!.kind, "postal_address", "it is a postal address");
-    assert.equal(
-      dateOnly(address!.movingOn as Date | string),
-      "2027-03-01",
-      "the moving-on date is stored alongside the address and round-trips",
-    );
-  } finally {
-    await db.close();
-  }
-});
-
-test("a postal address without a moving-on date returns null for it", async () => {
-  const db = await freshDb();
-  try {
-    const userId = await makeUser(db, "ac2-nomoving");
-    const dek = freshDek();
-
-    await saveIdentityField(
-      db,
-      { userId, kind: "postal_address", value: "99 Current Rd, Melbourne VIC 3000" },
-      dek,
-    );
-
-    const fields = await listIdentityFields(db, userId, dek);
-    const address = fieldWithValue(fields, "99 Current Rd, Melbourne VIC 3000");
-    assert.ok(address, "the postal address is listed");
-    assert.ok(
-      address!.movingOn === null || address!.movingOn === undefined,
-      "a postal address with no moving-on date carries no date",
-    );
+    const [address] = await listIdentityFields(db, userId, dek);
+    assert.deepEqual(Object.keys(address!).sort(), ["id", "kind", "userId", "value"], "no moving-on date or other extra");
   } finally {
     await db.close();
   }
@@ -497,20 +440,19 @@ function saveIdentityFieldHandler(
   dek: Uint8Array,
   sessionUserId: string,
 ): (req: Request) => Promise<Response> {
-  // The body carries the kind, the value and an optional moving-on date; the user id comes
+  // The body carries the kind and the value; the user id comes
   // from the session, never the body. Lengths are capped so an absurd value is rejected, but
   // generous enough that a probe can still REACH the query to prove it is bound.
   const schema = z.object({
     kind: z.enum(KINDS),
     value: z.string().min(1).max(4096),
-    movingOn: z.string().min(1).max(32).optional(),
   });
   return async (req: Request): Promise<Response> => {
     try {
       const body = await parseBody(schema, req, { maxBytes: 8 * 1024 });
       const saved = await saveIdentityField(
         db,
-        { userId: sessionUserId, kind: body.kind, value: body.value, movingOn: body.movingOn },
+        { userId: sessionUserId, kind: body.kind, value: body.value },
         dek,
       );
       return new Response(JSON.stringify({ id: saved.id }), { status: 201 });

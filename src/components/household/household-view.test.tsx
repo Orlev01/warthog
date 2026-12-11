@@ -104,8 +104,6 @@ type HouseholdMemberView = {
 type SharedAddress = {
   householdId: string;
   current: string;
-  upcoming: string | null;
-  movingOn: Date | string | null;
 };
 
 type PendingTransferView = {
@@ -169,13 +167,10 @@ const MEMBERS: HouseholdMemberView[] = [
 ];
 
 const CURRENT_ADDRESS = "12 Wallaby Way, Sydney";
-const UPCOMING_ADDRESS = "99 Platypus Pde, Hobart";
 
 const SHARED_ADDRESS: SharedAddress = {
   householdId: "hh-1",
   current: CURRENT_ADDRESS,
-  upcoming: UPCOMING_ADDRESS,
-  movingOn: "2026-12-24",
 };
 
 const PENDING_INVITE_EMAIL = "newmember@example.com";
@@ -508,8 +503,7 @@ function moneyAmountsIn(text: string): number[] {
 //   budget   — a live control whose name contains "budget";
 //   limit    — a live control whose name contains "limit";
 //   currency — a live control whose name contains "currenc";
-//   remove   — a live "Remove…" control whose form targets a specific member id (never the
-//              address editor's "remove upcoming address", which targets no member);
+//   remove   — a live "Remove…" control whose form targets a specific member id;
 //   transfer — a live "Transfer…" control;
 //   close    — a live "Close…household" control.
 

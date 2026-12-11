@@ -5,17 +5,16 @@
 // special standing — any member of the household edits it, and each edit records a
 // notification to every OTHER member through the configured sender). A member then
 // chooses either to FOLLOW the shared address — their effective postal address then
-// resolves to the shared one, including any upcoming address and moving date, with the
-// date-swap applied — or to keep their own vault postal address.
+// resolves to the shared one — or to keep their own vault postal address.
 //
-// The address is PERSONAL CONTENT, so `current` and `upcoming` are stored only
-// ENCRYPTED (`../crypto/envelope`, design §4.1): the household id is the row id, so
-// each value's envelope binds the ciphertext to its exact (table, column, row) and the
-// plaintext never lands in a column. The key is the HOUSEHOLD's own data key (0058,
-// resolved by `../household/household-key`), not any one person's DEK, so it survives
-// an ownership transfer and no member ever needs another member's key; this module just
-// takes whichever key it is handed. `moving_on` is plaintext metadata (a bare calendar
-// date for the date-swap, like a vault postal address's moving-on date).
+// The address is PERSONAL CONTENT, so `current` is stored only ENCRYPTED
+// (`../crypto/envelope`, design §4.1): the household id is the row id, so the envelope
+// binds the ciphertext to its exact (table, column, row) and the plaintext never lands in
+// a column. The key is the HOUSEHOLD's own data key (0058, resolved by
+// `../household/household-key`), not any one person's DEK, so it survives an ownership
+// transfer and no member ever needs another member's key; this module just takes
+// whichever key it is handed. (The upcoming address and its moving date were removed by
+// migration 0129, docs/adr/vault-details.md.)
 //
 // Every statement is parameterized through the `Db` seam (INV-102): the ids and every
 // value travel as BOUND values, never concatenated into the SQL text, so a value shaped
@@ -28,7 +27,6 @@
 // never a concrete Azure sender, exactly like the approval notifier's injected push seam.
 
 import { decrypt, encrypt } from "../crypto/envelope";
-import type { Clock } from "../seams/clock";
 import type { Db } from "./index";
 import { getHouseholdForMember, isHouseholdMember } from "./households";
 import type { EmailContent } from "../notify/email";
@@ -38,7 +36,6 @@ import type { EmailContent } from "../notify/email";
 // id (one shared address per household).
 const TABLE = "household_shared_address";
 const CURRENT_COLUMN = "current";
-const UPCOMING_COLUMN = "upcoming";
 
 // The notification body sent to every other member on an edit. It carries NO address
 // plaintext — personal content stays out of the channel; the member opens the app to see
@@ -55,9 +52,7 @@ const CHANGED_EMAIL: EmailContent = {
 // A household's one shared postal address, as handed back to a member (decrypted).
 export interface SharedAddress {
   readonly householdId: string;
-  readonly current: string; // the current shared address (DEK-encrypted at rest)
-  readonly upcoming: string | null; // an optional upcoming address; null when none
-  readonly movingOn: Date | string | null; // the moving-on date (ISO "YYYY-MM-DD"); null when none
+  readonly current: string; // the shared address (DEK-encrypted at rest)
 }
 
 // The narrow injected sender seam: one member at a time. The dev outbox (dev) and the
@@ -72,13 +67,11 @@ export interface SetSharedAddressDeps {
 }
 
 // What setSharedAddress takes: the household, the ACTOR (the session user editing — must
-// be a member), the current address and the optional upcoming address + moving-on date.
+// be a member) and the address.
 export interface SetSharedAddressInput {
   readonly householdId: string;
   readonly actorId: string;
   readonly current: string;
-  readonly upcoming?: string | null;
-  readonly movingOn?: string | null;
 }
 
 // The outcome of an edit: the stored address, or a refusal because the actor is not a
@@ -91,22 +84,18 @@ export type SetSharedAddressResult =
 // a member who keeps their own resolves to.
 export interface OwnPostalAddress {
   readonly current: string;
-  readonly upcoming?: string | null;
-  readonly movingOn?: Date | string | null;
 }
 
 // A member's resolved effective postal address: which record won, plus the address.
 export interface EffectivePostalAddress {
   readonly source: "household" | "own";
   readonly current: string;
-  readonly upcoming: string | null;
-  readonly movingOn: Date | string | null;
 }
 
 // Set (or replace) the household's ONE shared address. The owner OR any member may edit
 // — the only gate is that the ACTOR is a member (bound as a parameter, never a client
 // value); a non-member is refused "not_a_member" and nothing is stored or sent. `current`
-// and `upcoming` are stored DEK-encrypted (the household id is the envelope's row id);
+// is stored DEK-encrypted (the household id is the envelope's row id);
 // the write upserts on household_id, so a later edit replaces the earlier one in place.
 // Each successful edit records ONE notification per OTHER member (never the editor, never
 // a non-member) through the injected notifier — the body carries no address plaintext.
@@ -120,20 +109,13 @@ export async function setSharedAddress(
     return { ok: false, reason: "not_a_member" };
   }
 
-  const upcoming = input.upcoming ?? null;
-  const movingOn = input.movingOn ?? null;
   const currentEnvelope = await encrypt(dek, TABLE, CURRENT_COLUMN, input.householdId, input.current);
-  const upcomingEnvelope =
-    upcoming == null ? null : await encrypt(dek, TABLE, UPCOMING_COLUMN, input.householdId, upcoming);
 
   await db.query(
-    `INSERT INTO household_shared_address (household_id, current, upcoming, moving_on)
-     VALUES ($1, $2, $3, $4::date)
-     ON CONFLICT (household_id) DO UPDATE
-       SET current = EXCLUDED.current,
-           upcoming = EXCLUDED.upcoming,
-           moving_on = EXCLUDED.moving_on`,
-    [input.householdId, currentEnvelope, upcomingEnvelope, movingOn],
+    `INSERT INTO household_shared_address (household_id, current)
+     VALUES ($1, $2)
+     ON CONFLICT (household_id) DO UPDATE SET current = EXCLUDED.current`,
+    [input.householdId, currentEnvelope],
   );
 
   // Notify every OTHER member of this household — never the editor, never a non-member.
@@ -149,14 +131,14 @@ export async function setSharedAddress(
 
   return {
     ok: true,
-    address: { householdId: input.householdId, current: input.current, upcoming, movingOn },
+    address: { householdId: input.householdId, current: input.current },
   };
 }
 
 // Read the household's shared address — but ONLY when `userId` is a member of it
 // (member-scoped: the EXISTS gate and the row both bind the same ids, so a non-member, or
 // an unset address, reads null and one household's address never leaks into another's).
-// Each value is decrypted under the injected `dek`; a wrong DEK fails the GCM tag and
+// The address is decrypted under the injected `dek`; a wrong DEK fails the GCM tag and
 // rejects rather than returning other bytes.
 export async function getSharedAddress(
   db: Db,
@@ -164,7 +146,7 @@ export async function getSharedAddress(
   dek: Uint8Array,
 ): Promise<SharedAddress | null> {
   const result = await db.query(
-    `SELECT a.current, a.upcoming, a.moving_on::text AS moving_on
+    `SELECT a.current
        FROM household_shared_address a
       WHERE a.household_id = $1
         AND EXISTS (
@@ -177,17 +159,7 @@ export async function getSharedAddress(
   if (!row) return null;
 
   const current = await decrypt(dek, TABLE, CURRENT_COLUMN, input.householdId, row.current as string);
-  const upcoming =
-    row.upcoming == null
-      ? null
-      : await decrypt(dek, TABLE, UPCOMING_COLUMN, input.householdId, row.upcoming as string);
-
-  return {
-    householdId: input.householdId,
-    current,
-    upcoming,
-    movingOn: (row.moving_on as string | null) ?? null,
-  };
+  return { householdId: input.householdId, current };
 }
 
 // Re-encrypt the household's shared address (if any) from `fromKey` to `toKey`, in place,
@@ -195,7 +167,7 @@ export async function getSharedAddress(
 // re-encrypted; false when there is no row, or when it does not decrypt under `fromKey`
 // (it is then left untouched — it was already unreadable, and overwriting it would hide
 // that; the next edit replaces it). Bound to the same (table, column, household id)
-// associated data as every other write, so the re-encrypted values read back through
+// associated data as every other write, so the re-encrypted value reads back through
 // getSharedAddress under `toKey`. Run it inside the caller's transaction.
 export async function reencryptSharedAddress(
   db: Db,
@@ -204,30 +176,23 @@ export async function reencryptSharedAddress(
   toKey: Uint8Array,
 ): Promise<boolean> {
   const result = await db.query(
-    "SELECT current, upcoming FROM household_shared_address WHERE household_id = $1 FOR UPDATE",
+    "SELECT current FROM household_shared_address WHERE household_id = $1 FOR UPDATE",
     [householdId],
   );
   const row = result.rows[0];
   if (!row) return false;
 
   let current: string;
-  let upcoming: string | null;
   try {
     current = await decrypt(fromKey, TABLE, CURRENT_COLUMN, householdId, row.current as string);
-    upcoming =
-      row.upcoming == null
-        ? null
-        : await decrypt(fromKey, TABLE, UPCOMING_COLUMN, householdId, row.upcoming as string);
   } catch {
     return false;
   }
 
   const currentEnvelope = await encrypt(toKey, TABLE, CURRENT_COLUMN, householdId, current);
-  const upcomingEnvelope =
-    upcoming == null ? null : await encrypt(toKey, TABLE, UPCOMING_COLUMN, householdId, upcoming);
   await db.query(
-    "UPDATE household_shared_address SET current = $2, upcoming = $3 WHERE household_id = $1",
-    [householdId, currentEnvelope, upcomingEnvelope],
+    "UPDATE household_shared_address SET current = $2 WHERE household_id = $1",
+    [householdId, currentEnvelope],
   );
   return true;
 }
@@ -268,53 +233,24 @@ export async function getFollowChoice(
   return row ? Boolean(row.follow) : false;
 }
 
-// Resolve `userId`'s effective postal address AT `clock.now()`. When the member belongs
-// to a household, follows it AND a shared address exists, the SHARED record wins (source
-// "household"); otherwise their OWN record (source "own"). `own` is the member's vault
-// postal address (read by the caller); when the effective record is own and own is null,
-// the result is null. The date-swap is applied to whichever record is effective: an
-// upcoming address whose moving-on date is on or after passed becomes the current one
-// (the boundary is inclusive, mirroring the moving-address domain's resolve).
+// Resolve `userId`'s effective postal address. When the member belongs to a household,
+// follows it AND a shared address exists, the SHARED address wins (source "household");
+// otherwise their OWN (source "own"). `own` is the member's vault postal address (read by
+// the caller); when the effective record is own and own is null, the result is null.
 export async function getEffectivePostalAddress(
   db: Db,
   input: { userId: string; own: OwnPostalAddress | null },
   dek: Uint8Array,
-  clock: Clock,
 ): Promise<EffectivePostalAddress | null> {
-  const now = clock.now();
-
   const household = await getHouseholdForMember(db, input.userId);
   if (household) {
     const follows = await getFollowChoice(db, { householdId: household.id, userId: input.userId });
     if (follows) {
       const shared = await getSharedAddress(db, { householdId: household.id, userId: input.userId }, dek);
-      if (shared) {
-        return applyDateSwap("household", shared.current, shared.upcoming, shared.movingOn, now);
-      }
+      if (shared) return { source: "household", current: shared.current };
     }
   }
 
   if (!input.own) return null;
-  return applyDateSwap("own", input.own.current, input.own.upcoming ?? null, input.own.movingOn ?? null, now);
-}
-
-// The moment of an instant in epoch ms, tolerant of a Date or an ISO-string moving-on
-// date (either is a reasonable representation of a bare calendar date).
-function msOf(value: Date | string | number): number {
-  return new Date(value as never).getTime();
-}
-
-// Apply the date-swap to one effective record: on or after the moving-on date the upcoming
-// address becomes current and no upcoming/moving-on remains; before it, both are kept.
-function applyDateSwap(
-  source: "household" | "own",
-  current: string,
-  upcoming: string | null,
-  movingOn: Date | string | null,
-  now: Date,
-): EffectivePostalAddress {
-  if (upcoming != null && movingOn != null && now.getTime() >= msOf(movingOn)) {
-    return { source, current: upcoming, upcoming: null, movingOn: null };
-  }
-  return { source, current, upcoming, movingOn };
+  return { source: "own", current: input.own.current };
 }

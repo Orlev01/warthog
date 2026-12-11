@@ -62,7 +62,6 @@ const RESULT_KEYS = [
   "lifeAdmin", "serviceAccounts", "permissions", "profile", "connection", "agentId",
   "highTierRequests", "cardRequests", "resources",
   "dueSoon", "dueSoonMore", "waitingForPerson", "openCases", "upcomingBookings", "handover",
-  "movingOn",
   "checkedByPerson", "foundIn", "handledBy", "savedBy", "monthlyCost", "nextCursor",
   "openNext", "decisions",
   "recordId", "claimedBy", "notes",
@@ -128,7 +127,7 @@ const bodyOf = (text: string) => text.replace(CONNECTOR_TOOL, " ");
 
 // --- the shape of each default ----------------------------------------------------------------
 
-test("there are six everyday skills with the fixed keys and titles, each at version 1", () => {
+test("there are six everyday skills with the fixed keys and titles, each at its version", () => {
   assert.deepEqual(
     EVERYDAY_SKILLS.map((skill) => [skill.key, skill.title]),
     [
@@ -143,7 +142,8 @@ test("there are six everyday skills with the fixed keys and titles, each at vers
   assert.equal(new Set(EVERYDAY_SKILLS.map((skill) => skill.key)).size, EVERYDAY_SKILLS.length);
   assert.equal(new Set(EVERYDAY_SKILLS.map((skill) => skill.title.toLowerCase())).size, EVERYDAY_SKILLS.length);
   for (const skill of EVERYDAY_SKILLS) {
-    assert.equal(skill.version, 1, skill.key);
+    // "Filling in my details" is at 2 since About you's details changed (docs/adr/vault-details.md).
+    assert.equal(skill.version, skill.key === "filling_in_details" ? 2 : 1, skill.key);
     assert.match(skill.key, /^[a-z]+(?:_[a-z]+)*$/, skill.key);
     const titleWords = skill.title.split(" ").length;
     assert.ok(titleWords >= 2 && titleWords <= 5, `${skill.key}: title is 2 to 5 words`);

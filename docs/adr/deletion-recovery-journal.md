@@ -85,7 +85,7 @@ not retroactively recoverable. [Versioning](https://learn.microsoft.com/en-us/az
    malformed, stale, truncated or inconsistent evidence. Reconcile journal deletions
    and committed empty-key/deletion-queue rows already present in the snapshot.
    Historical household ownership needs explicit reconciliation before removal.
-4. Remove deleted accounts' copied receipt blobs before their database rows. Purge
+4. Remove deleted accounts' copied receipt and protected-file blobs before their database rows. Purge
    restored authentication/service credentials, sessions, pending approvals and
    jobs. Disconnect agents. Keep traffic closed. Restored credential revocations
    cannot be inferred from an older snapshot, so surviving accounts need separately

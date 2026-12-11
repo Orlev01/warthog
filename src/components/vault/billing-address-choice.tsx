@@ -5,7 +5,7 @@
 // here. Used by "Add a card" and by a saved card's "Change".
 //
 // Nothing is chosen for them when they have saved addresses: picking an About you address is a
-// tap they make, and an address they're moving to is never the default. With nothing saved, the
+// tap they make. With nothing saved, the
 // address field shows straight away (there is no empty dropdown). A typed address is kept with
 // their cards only, never in About you, so agents never read it as an everyday detail.
 
@@ -19,8 +19,6 @@ export type BillingChoiceView = {
   id: string;
   value: string;
   source?: "postal" | "billing";
-  upcoming?: boolean;
-  movingOn?: string | null;
   usedBy?: readonly string[];
 };
 
@@ -73,20 +71,12 @@ export function billingSelection(
   return { ok: true, selection: { source: choice.source ?? "postal", id: choice.id } };
 }
 
-// "1 Mar 2027" for a moving-on date (a calendar date, shown as written).
-function movingDate(day: string): string {
-  const date = new Date(`${day.slice(0, 10)}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return day;
-  return date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-}
-
 // Where an address comes from, in plain words.
 export function choiceSource(choice: BillingChoiceView): string {
   if ((choice.source ?? "postal") === "billing") {
     const cards = choice.usedBy ?? [];
     return cards.length > 0 ? `Kept with your cards · used for ${cards.join(", ")}` : "Kept with your cards";
   }
-  if (choice.upcoming && choice.movingOn) return `From About you · you're moving here on ${movingDate(choice.movingOn)}`;
   return "From About you";
 }
 

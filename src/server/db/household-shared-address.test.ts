@@ -9,12 +9,10 @@
 // afterwards.
 //
 // These tests pin BEHAVIOUR (what the functions DO: a household's ONE shared postal address is
-// stored DEK-encrypted with an optional upcoming address and a moving-on date; the owner OR
-// any member may edit it, and each edit records a notification to every OTHER member through
-// the configured sender; each member chooses to follow the household address or keep their
-// own; a member's effective postal address resolves to the shared one — including any upcoming
-// address and moving date, with the date-swap applied — when they follow, else to their own
-// vault postal address; who may read/write what, filtered by the session user id; what a
+// stored DEK-encrypted; the owner OR any member may edit it, and each edit records a
+// notification to every OTHER member through the configured sender; each member chooses to
+// follow the household address or keep their own; a member's effective postal address resolves
+// to the shared one when they follow, else to their own vault postal address; who may read/write what, filtered by the session user id; what a
 // handler rejects; that every value is bound as a parameter; that the repo reads no
 // `process.env`), never the source text of the module or the SQL file — a later rename that
 // preserves behaviour must not redden them.
@@ -22,11 +20,10 @@
 // WHY this exists (task E15-S06; brief "Household sharing": "the household can share an address
 // record that the owner or any member can edit, every change notifying all members, and each
 // member chooses either 'use the household address' (their vault postal address then follows
-// the shared one, including any upcoming address and moving date) or to keep their own …
-// members see the shared address …"). The shared address is PERSONAL CONTENT, so its address
-// values are stored DEK-ENCRYPTED (`../crypto/envelope`, design §4.1 lists "household shared
-// address" among the DEK-encrypted columns); the moving-on date is plaintext metadata (a date
-// for filtering, like a vault field's moving-on date). Every member-scoped read/write is scoped
+// the shared one) or to keep their own … members see the shared address …"). The shared address
+// is PERSONAL CONTENT, so it is stored DEK-ENCRYPTED (`../crypto/envelope`, design §4.1 lists
+// "household shared address" among the DEK-encrypted columns). (Its upcoming address and moving
+// date were removed by migration 0129, docs/adr/vault-details.md.) Every member-scoped read/write is scoped
 // to the SESSION's user id, never a value from the client. Notifications go through the
 // configured sender seam — the dev outbox in dev, the real senders in prod (selected by the
 // composition root, like the approval notifier's injected push sender) — so this module depends
@@ -37,9 +34,7 @@
 //
 //   interface SharedAddress {              // a household's one shared postal address (read)
 //     householdId: string;
-//     current: string;                     // the current shared address — DEK-encrypted at rest
-//     upcoming: string | null;             // an optional upcoming address — DEK-encrypted; null when none
-//     movingOn: Date | string | null;      // the moving-on date (ISO "YYYY-MM-DD"); null when none
+//     current: string;                     // the shared address — DEK-encrypted at rest
 //   }
 //
 //   interface SharedAddressNotifier {      // the narrow injected sender seam (dev outbox / real)
@@ -49,50 +44,44 @@
 //   interface EffectivePostalAddress {     // a member's resolved effective postal address
 //     source: "household" | "own";         // which record won: the shared one, or the member's own
 //     current: string;
-//     upcoming: string | null;
-//     movingOn: Date | string | null;
 //   }
 //
 //   setSharedAddress(
 //     db,
-//     { householdId, actorId, current, upcoming?, movingOn? },  // actorId = the SESSION user (editor)
+//     { householdId, actorId, current },                        // actorId = the SESSION user (editor)
 //     dek,
 //     { notify },                                               // the injected notifier seam
 //   ): Promise<{ ok: true; address: SharedAddress } | { ok: false; reason: "not_a_member" }>
 //     • the owner OR any member may edit (actorId must be a member); stores the one shared
-//       address for the household (upsert: a later edit replaces the earlier one), current and
-//       upcoming DEK-encrypted; then records ONE notification per OTHER member (never the
+//       address for the household (upsert: a later edit replaces the earlier one), DEK-encrypted;
+//       then records ONE notification per OTHER member (never the
 //       editor, never a non-member) through `notify`. A non-member is refused "not_a_member"
 //       and nothing is stored or sent.
 //   getSharedAddress(db, { householdId, userId }, dek): Promise<SharedAddress | null>
 //     • the shared address — but ONLY when `userId` is a member of that household; a non-member
-//       (or an unset address) reads null (filtered by the session user id), each value decrypted
-//       under `dek`.
+//       (or an unset address) reads null (filtered by the session user id), decrypted under `dek`.
 //   setFollowChoice(db, { householdId, userId, follow }): Promise<
 //       { ok: true; follow: boolean } | { ok: false; reason: "not_a_member" }>
 //     • a member sets THEIR OWN choice (userId = the session user): follow = use the household
 //       address, else keep their own. A non-member is refused "not_a_member".
 //   getFollowChoice(db, { householdId, userId }): Promise<boolean>
 //     • the member's choice; defaults to false (keep own) until set; a non-member reads false.
-//   getEffectivePostalAddress(db, { userId, own }, dek, clock): Promise<EffectivePostalAddress | null>
-//     • resolves the member's effective postal address AT `clock.now()`: if the member follows
-//       their household AND a shared address exists → the SHARED record (source "household"),
-//       else their OWN record (source "own"). `own` (the member's vault postal address, read by
-//       the caller) is { current, upcoming?, movingOn? } | null; when the effective record is
-//       own and own is null, the result is null. The date-swap is applied to whichever record
-//       is effective: an upcoming address with a moving-on date in the past becomes current.
+//   getEffectivePostalAddress(db, { userId, own }, dek): Promise<EffectivePostalAddress | null>
+//     • resolves the member's effective postal address: if the member follows their household
+//       AND a shared address exists → the SHARED address (source "household"), else their OWN
+//       (source "own"). `own` (the member's vault postal address, read by the caller) is
+//       { current } | null; when the effective record is own and own is null, the result is null.
 //
 // Acceptance criteria → tests:
 //   AC1 "The shared address is stored DEK-encrypted and can be edited by the owner or any
 //        member, and each edit records a notification to every other member via the configured
-//        sender (dev outbox in dev)." — setSharedAddress stores current/upcoming encrypted at
-//        rest and round-trips via getSharedAddress; both the owner and a non-owner member may
+//        sender (dev outbox in dev)." — setSharedAddress stores the address encrypted at rest
+//        and round-trips via getSharedAddress; both the owner and a non-owner member may
 //        edit; every edit notifies exactly the OTHER members.
 //   AC2 "A member who chooses 'use the household address' has their effective postal address
-//        resolve to the shared one including any upcoming address and moving-on date, while a
-//        member who keeps their own resolves to their vault postal address." —
-//        getEffectivePostalAddress returns the shared record (with the date-swap) for a follower
-//        and the own record for a non-follower.
+//        resolve to the shared one, while a member who keeps their own resolves to their vault
+//        postal address." — getEffectivePostalAddress returns the shared address for a follower
+//        and the own one for a non-follower.
 //   AC3 "Only members of the household may read or edit the shared address or set their own
 //        follow choice (filtered by session user id)." — a non-member's read is null, their
 //        edit / follow-choice is refused; one household's address never leaks into another's.
@@ -131,7 +120,6 @@ import { createUser } from "./users";
 import { freshDb } from "../../test/db";
 import { loadMigrations, runMigrations, type Db, type QueryResult } from "./index";
 import { parseBody, HttpError } from "../http/validate";
-import { fixedClock, type Clock } from "../seams/clock";
 import type { EmailContent } from "../notify/email";
 
 // --- pinned shapes, derived from the store's own signatures so a later type rename that
@@ -248,26 +236,10 @@ async function assertMarkerNowhereInPlaintext(db: Db, marker: string): Promise<v
   }
 }
 
-// Normalise a moving-on date to a YYYY-MM-DD string regardless of whether the driver hands it
-// back as a Date (pg `date` ⇒ local-midnight Date) or an ISO string — either is a reasonable
-// representation and must not redden a test.
-function dateOnly(value: Date | string | number): string {
-  if (value instanceof Date) {
-    const y = value.getFullYear();
-    const m = String(value.getMonth() + 1).padStart(2, "0");
-    const d = String(value.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-  return String(value).slice(0, 10);
-}
-
 // The set of member ids a batch of notifications reached.
 function notifiedIds(notifier: RecordingNotifier): Set<string> {
   return new Set(notifier.calls.map((c) => c.userId));
 }
-
-// A clock for the resolution cases where the date-swap does not matter.
-const CLOCK: Clock = fixedClock(new Date("2027-01-15T00:00:00Z"));
 
 // A household with its owner plus the named extra members, all sharing one DEK (the shared values
 // are readable by every member, so every member decrypts them under the same key).
@@ -305,42 +277,12 @@ test("setSharedAddress stores the current address and getSharedAddress round-tri
     assert.equal(result.ok, true, "the owner may set the shared address");
     if (result.ok) {
       assert.equal(result.address.current, "12 Shared St, Sydney NSW 2000", "the result carries the stored current address");
-      assert.equal(result.address.upcoming, null, "no upcoming address was set");
     }
 
     const read: SharedAddress | null = await getSharedAddress(db, { householdId, userId: ownerId }, dek);
     assert.ok(read, "a member reads the shared address back");
     assert.equal(read!.current, "12 Shared St, Sydney NSW 2000", "the current address decrypts back to what was stored");
-    assert.ok(read!.upcoming === null || read!.upcoming === undefined, "an unset upcoming address reads as absent");
-    assert.ok(read!.movingOn === null || read!.movingOn === undefined, "an unset moving-on date reads as absent");
-  } finally {
-    await db.close();
-  }
-});
-
-test("setSharedAddress stores the optional upcoming address and moving-on date, and they round-trip", async () => {
-  const db = await freshDb();
-  try {
-    const { householdId, ownerId, dek } = await makeHousehold(db, "s1-upcoming");
-
-    await setSharedAddress(
-      db,
-      {
-        householdId,
-        actorId: ownerId,
-        current: "12 Old St, Sydney NSW 2000",
-        upcoming: "99 New Rd, Melbourne VIC 3000",
-        movingOn: "2027-03-01",
-      },
-      dek,
-      { notify: recordingNotifier() },
-    );
-
-    const read = await getSharedAddress(db, { householdId, userId: ownerId }, dek);
-    assert.ok(read, "the shared address is read back");
-    assert.equal(read!.current, "12 Old St, Sydney NSW 2000", "the current address round-trips");
-    assert.equal(read!.upcoming, "99 New Rd, Melbourne VIC 3000", "the upcoming address round-trips decrypted");
-    assert.equal(dateOnly(read!.movingOn as Date | string), "2027-03-01", "the moving-on date round-trips");
+    assert.deepEqual(Object.keys(read!).sort(), ["current", "householdId"], "the shared address is just the one address");
   } finally {
     await db.close();
   }
@@ -354,7 +296,7 @@ test("the shared address values are stored DEK-encrypted: the plaintext never ap
 
     await setSharedAddress(
       db,
-      { householdId, actorId: ownerId, current: marker, upcoming: `${marker} (next)` },
+      { householdId, actorId: ownerId, current: marker },
       dek,
       { notify: recordingNotifier() },
     );
@@ -378,16 +320,12 @@ test("a later edit replaces the household's one shared address (an upsert, not a
     const { householdId, ownerId, dek } = await makeHousehold(db, "s1-edit");
 
     await setSharedAddress(db, { householdId, actorId: ownerId, current: "First Address" }, dek, { notify: recordingNotifier() });
-    await setSharedAddress(
-      db,
-      { householdId, actorId: ownerId, current: "Second Address", movingOn: "2028-01-01" },
-      dek,
-      { notify: recordingNotifier() },
-    );
+    await setSharedAddress(db, { householdId, actorId: ownerId, current: "Second Address" }, dek, { notify: recordingNotifier() });
 
     const read = await getSharedAddress(db, { householdId, userId: ownerId }, dek);
     assert.equal(read!.current, "Second Address", "the latest edit wins — there is one shared address per household");
-    assert.equal(dateOnly(read!.movingOn as Date | string), "2028-01-01", "the latest edit's moving-on date reads back");
+    const rows = await db.query("SELECT count(*)::int AS n FROM household_shared_address WHERE household_id = $1", [householdId]);
+    assert.equal(rows.rows[0]!.n, 1, "still one shared address row");
   } finally {
     await db.close();
   }
@@ -613,59 +551,10 @@ test("a follower's effective postal address resolves to the shared address", asy
       db,
       { userId: ownerId, own: { current: "7 Private Ln" } },
       dek,
-      CLOCK,
     );
     assert.ok(effective, "a follower resolves to an address");
     assert.equal(effective!.source, "household", "a follower's effective address comes from the household");
     assert.equal(effective!.current, "5 Shared Plain St", "it is the shared address, not the member's own");
-  } finally {
-    await db.close();
-  }
-});
-
-test("a follower's effective address carries the shared upcoming address before the moving date", async () => {
-  const db = await freshDb();
-  try {
-    const { householdId, ownerId, dek } = await makeHousehold(db, "eff-upcoming-before");
-    await setSharedAddress(
-      db,
-      { householdId, actorId: ownerId, current: "12 Old St", upcoming: "99 New Rd", movingOn: "2027-03-01" },
-      dek,
-      { notify: recordingNotifier() },
-    );
-    await setFollowChoice(db, { householdId, userId: ownerId, follow: true });
-
-    // Two months BEFORE the move: both the current and the upcoming address are returned.
-    const before: Clock = fixedClock(new Date("2027-01-01T00:00:00Z"));
-    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: { current: "own" } }, dek, before);
-    assert.equal(effective!.source, "household", "a follower resolves to the shared record");
-    assert.equal(effective!.current, "12 Old St", "before the move the current address is still current");
-    assert.equal(effective!.upcoming, "99 New Rd", "the upcoming address is included before the move");
-    assert.equal(dateOnly(effective!.movingOn as Date | string), "2027-03-01", "the moving-on date is included before the move");
-  } finally {
-    await db.close();
-  }
-});
-
-test("on or after the moving date the shared upcoming address becomes current (the date-swap)", async () => {
-  const db = await freshDb();
-  try {
-    const { householdId, ownerId, dek } = await makeHousehold(db, "eff-upcoming-after");
-    await setSharedAddress(
-      db,
-      { householdId, actorId: ownerId, current: "12 Old St", upcoming: "99 New Rd", movingOn: "2027-03-01" },
-      dek,
-      { notify: recordingNotifier() },
-    );
-    await setFollowChoice(db, { householdId, userId: ownerId, follow: true });
-
-    // Three months AFTER the move: the upcoming address has become current and no upcoming remains.
-    const after: Clock = fixedClock(new Date("2027-06-01T00:00:00Z"));
-    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: { current: "own" } }, dek, after);
-    assert.equal(effective!.source, "household", "still the household record");
-    assert.equal(effective!.current, "99 New Rd", "after the move the upcoming address is now current");
-    assert.ok(effective!.upcoming === null || effective!.upcoming === undefined, "no upcoming address remains after the move");
-    assert.ok(effective!.movingOn === null || effective!.movingOn === undefined, "no moving-on date remains after the move");
   } finally {
     await db.close();
   }
@@ -683,7 +572,6 @@ test("a member who keeps their own resolves to their own vault postal address, n
       db,
       { userId: ownerId, own: { current: "7 Private Ln" } },
       dek,
-      CLOCK,
     );
     assert.ok(effective, "a non-follower with an own address resolves to it");
     assert.equal(effective!.source, "own", "a non-follower's effective address comes from their own record");
@@ -703,8 +591,8 @@ test("two members of one household resolve independently by their own follow cho
     await setFollowChoice(db, { householdId, userId: alice, follow: true });
     await setFollowChoice(db, { householdId, userId: bob, follow: false });
 
-    const aliceEff = await getEffectivePostalAddress(db, { userId: alice, own: { current: "Alice's own" } }, dek, CLOCK);
-    const bobEff = await getEffectivePostalAddress(db, { userId: bob, own: { current: "Bob's own" } }, dek, CLOCK);
+    const aliceEff = await getEffectivePostalAddress(db, { userId: alice, own: { current: "Alice's own" } }, dek);
+    const bobEff = await getEffectivePostalAddress(db, { userId: bob, own: { current: "Bob's own" } }, dek);
 
     assert.equal(aliceEff!.source, "household", "the follower (Alice) gets the shared address");
     assert.equal(aliceEff!.current, "The Shared Address", "Alice's effective address is the shared one");
@@ -722,7 +610,7 @@ test("a follower with no shared address set falls back to their own address", as
     // The member opts in, but no shared address has ever been set for the household.
     await setFollowChoice(db, { householdId, userId: ownerId, follow: true });
 
-    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: { current: "9 Fallback Rd" } }, dek, CLOCK);
+    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: { current: "9 Fallback Rd" } }, dek);
     assert.equal(effective!.source, "own", "with no shared address to follow, the member keeps their own");
     assert.equal(effective!.current, "9 Fallback Rd", "the own address is returned");
   } finally {
@@ -734,7 +622,7 @@ test("a person in no household resolves to their own address", async () => {
   const db = await freshDb();
   try {
     const loner = await makeUser(db, "eff-nohousehold");
-    const effective = await getEffectivePostalAddress(db, { userId: loner, own: { current: "1 Solo St" } }, freshDek(), CLOCK);
+    const effective = await getEffectivePostalAddress(db, { userId: loner, own: { current: "1 Solo St" } }, freshDek());
     assert.equal(effective!.source, "own", "a person in no household resolves to their own address");
     assert.equal(effective!.current, "1 Solo St", "the own address is returned");
   } finally {
@@ -749,7 +637,7 @@ test("a non-follower with no own address resolves to null", async () => {
     await setSharedAddress(db, { householdId, actorId: ownerId, current: "A shared address" }, dek, { notify: recordingNotifier() });
     await setFollowChoice(db, { householdId, userId: ownerId, follow: false });
 
-    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: null }, dek, CLOCK);
+    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: null }, dek);
     assert.equal(effective, null, "a non-follower with no own address has no effective postal address");
   } finally {
     await db.close();
@@ -849,7 +737,7 @@ test("setFollowChoice binds the household id and user id as parameters", async (
 test("getEffectivePostalAddress binds the user id as a parameter", async () => {
   const db = recordingDb();
   const probe = "e'); DROP TABLE households; --";
-  const result = await getEffectivePostalAddress(db, { userId: probe, own: null }, freshDek(), CLOCK);
+  const result = await getEffectivePostalAddress(db, { userId: probe, own: null }, freshDek());
   assert.equal(result, null, "with no household and no own address the result is null");
   assertBoundNotSpliced(db, probe);
 });
@@ -905,8 +793,6 @@ function setSharedAddressHandler(
   const schema = z.object({
     householdId: z.uuid(),
     current: z.string().min(1).max(4096),
-    upcoming: z.string().min(1).max(4096).optional(),
-    movingOn: z.iso.date().optional(),
   });
   return async (req: Request): Promise<Response> => {
     try {
@@ -917,8 +803,6 @@ function setSharedAddressHandler(
           householdId: body.householdId,
           actorId: sessionUserId,
           current: body.current,
-          upcoming: body.upcoming,
-          movingOn: body.movingOn,
         },
         dek,
         { notify },
@@ -1144,7 +1028,7 @@ test("the repo reads no process.env: a decoy secret in the environment never lan
     const { householdId, ownerId, dek } = await makeHousehold(db, "ac5-env");
     await setSharedAddress(
       db,
-      { householdId, actorId: ownerId, current: "12 Env-check St", upcoming: "99 Env-check Rd", movingOn: "2027-09-09" },
+      { householdId, actorId: ownerId, current: "12 Env-check St" },
       dek,
       { notify: recordingNotifier() },
     );
@@ -1154,7 +1038,7 @@ test("the repo reads no process.env: a decoy secret in the environment never lan
     assert.ok(read, "the address reads and writes purely from the injected db — no app env needed");
     assert.ok(!JSON.stringify(read).includes(DECOY), "no ambient env value is folded into the returned shared address");
 
-    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: null }, dek, CLOCK);
+    const effective = await getEffectivePostalAddress(db, { userId: ownerId, own: null }, dek);
     assert.ok(!JSON.stringify(effective).includes(DECOY), "no ambient env value is folded into the effective address");
 
     await assertMarkerNowhereInPlaintext(db, DECOY);

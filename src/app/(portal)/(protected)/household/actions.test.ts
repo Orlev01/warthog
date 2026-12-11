@@ -40,7 +40,7 @@
 //     transferOwnership(session, { toUserId }):    Promise<Result>
 //     acceptOwnership(session):                    Promise<Result>
 //     closeHousehold(session):                     Promise<Result>
-//     editSharedAddress(session, { current, upcoming?, movingOn? }): Promise<Result>
+//     editSharedAddress(session, { current }):                      Promise<Result>
 //     setHouseholdBudget(session, { monthlyBudget }):               Promise<Result>
 //     setMemberLimit(session, { memberId, monthlyLimit }):          Promise<Result>
 //     setHouseholdCurrency(session, { currency }):                  Promise<Result>
@@ -914,7 +914,7 @@ test("a shared address written under the owner's key before the household key ex
     // The pre-fix layout: the address encrypted directly under the owner's DEK.
     await setSharedAddress(
       db,
-      { householdId: hid, actorId: alice.id, current: "2 Legacy Rd, Perth", upcoming: "3 Next St, Perth" },
+      { householdId: hid, actorId: alice.id, current: "2 Legacy Rd, Perth" },
       alice.dek,
       { notify: noopNotify },
     );
@@ -926,8 +926,7 @@ test("a shared address written under the owner's key before the household key ex
 
     for (const who of [alice.id, bob.id]) {
       const loaded = await actions.load(sessionFor(who));
-      assert.equal(loaded?.sharedAddress?.current, "2 Legacy Rd, Perth", "the current address reads after transfer");
-      assert.equal(loaded?.sharedAddress?.upcoming, "3 Next St, Perth", "and so does the upcoming one");
+      assert.equal(loaded?.sharedAddress?.current, "2 Legacy Rd, Perth", "the address reads after transfer");
     }
   } finally {
     await db.close();

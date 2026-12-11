@@ -1,7 +1,7 @@
 // About you suggestions (docs/adr/profile-build.md; migration 0125).
 //
 // An agent may SUGGEST a low-tier detail for About you (a preferred name, an email address, a
-// phone number, a postal address with its moving-on date, a language or a time zone); the person
+// phone number, a postal address, a language or a time zone); the person
 // confirms each one. Until they accept it a suggestion is not an identity field, so no agent can
 // read it (get_context lists identity fields only). It is personal content, so the value and its
 // provenance are stored only DEK-encrypted, bound to their row; the same suggestion is recognised
@@ -63,12 +63,12 @@ test("a suggestion is stored only as envelopes bound to its row, and read back o
     const key = dek();
     const first = await suggestIdentityDetail(db, suggestion(a), key);
     assert.equal(first.outcome, "suggested");
-    await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 Example St, Bondi NSW 2026", movingOn: "2027-01-15" }), key);
+    await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 Example St, Bondi NSW 2026" }), key);
 
     for (const row of await rows(db, a)) {
       assert.match(String(row.value), /^v1:/, "the value is an envelope");
       assert.match(String(row.meta), /^v1:/, "the provenance is an envelope");
-      for (const plain of ["phil.new", "Example St", "Energy Co", "bills@energy", "msg-1", "google-gmail", "2027-01-15"]) {
+      for (const plain of ["phil.new", "Example St", "Energy Co", "bills@energy", "msg-1", "google-gmail"]) {
         for (const column of ["value", "meta", "match_key"] as const) {
           assert.doesNotMatch(String(row[column]), new RegExp(plain.replace(/[.]/g, "\\.")), `no plaintext "${plain}" in ${column}`);
         }
@@ -78,9 +78,9 @@ test("a suggestion is stored only as envelopes bound to its row, and read back o
     }
 
     const listed = (await listIdentitySuggestions(db, a, key)).sort((x, y) => x.kind.localeCompare(y.kind));
-    assert.deepEqual(listed.map((s) => [s.kind, s.value, s.movingOn]), [
-      ["email", "phil.new@example.com", null],
-      ["postal_address", "12 Example St, Bondi NSW 2026", "2027-01-15"],
+    assert.deepEqual(listed.map((s) => [s.kind, s.value]), [
+      ["email", "phil.new@example.com"],
+      ["postal_address", "12 Example St, Bondi NSW 2026"],
     ]);
     assert.deepEqual(listed[0]!.source, SOURCE);
     assert.equal(listed[0]!.agentId, AGENT);
@@ -102,12 +102,14 @@ test("an envelope moved to another row fails to decrypt", async () => {
     const [one, two] = await rows(db, a);
     await db.query("UPDATE identity_suggestions SET value = $1 WHERE id = $2", [one!.value, two!.id]);
     await assert.rejects(listIdentitySuggestions(db, a, key), "a value lifted into another row is refused");
-
-    await db.query("UPDATE identity_suggestions SET value = $1, meta = $2 WHERE id = $3", [two!.value, one!.meta, two!.id]);
-    await assert.rejects(listIdentitySuggestions(db, a, key), "provenance lifted into another row is refused");
     await assert.rejects(acceptIdentitySuggestion(db, a, String(two!.id), key), "accepting a tampered row fails");
     assert.equal((await listIdentityFields(db, a, key)).length, 0, "and saves nothing");
     assert.equal(await countIdentitySuggestions(db, a), 2, "the failed accept rolled back its delete");
+
+    await db.query("UPDATE identity_suggestions SET value = $1, meta = $2 WHERE id = $3", [two!.value, one!.meta, two!.id]);
+    await assert.rejects(listIdentitySuggestions(db, a, key), "provenance lifted into another row is refused");
+    await assert.rejects(acceptIdentitySuggestion(db, a, String(two!.id), key), "and accepting that row fails too");
+    assert.equal(await countIdentitySuggestions(db, a), 2, "rolling back its delete");
   } finally {
     await db.close();
   }
@@ -170,7 +172,7 @@ test("a detail About you already holds is not suggested again, and nothing is wr
     assert.deepEqual(await suggestIdentityDetail(db, suggestion(a, { value: " phil.new@example.COM " }), key), { outcome: "already_saved" });
     assert.deepEqual(await suggestIdentityDetail(db, suggestion(a, { kind: "phone", value: "+61412345678" }), key), { outcome: "already_saved" });
     assert.deepEqual(
-      await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 example st,  bondi nsw 2026", movingOn: "2027-02-01" }), key),
+      await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 example st,  bondi nsw 2026" }), key),
       { outcome: "already_saved" },
     );
     assert.equal((await rows(db, a)).length, 0, "no suggestion row was written");
@@ -187,15 +189,15 @@ test("a different value from a saved field of that kind is suggested, and the sa
     const home = await saveIdentityField(db, { userId: a, kind: "postal_address", value: "1 Old Rd, Newtown NSW 2042" }, key);
     const name = await saveIdentityField(db, { userId: a, kind: "preferred_name", value: "Philip" }, key);
 
-    assert.equal((await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 Example St, Bondi NSW 2026", movingOn: "2027-01-15" }), key)).outcome, "suggested");
+    assert.equal((await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 Example St, Bondi NSW 2026" }), key)).outcome, "suggested");
     assert.equal((await suggestIdentityDetail(db, suggestion(a, { kind: "preferred_name", value: "Phil" }), key)).outcome, "suggested");
     // The same text under another kind is a different detail.
     assert.equal((await suggestIdentityDetail(db, suggestion(a, { kind: "language", value: "Philip" }), key)).outcome, "suggested");
 
     const fields = await listIdentityFields(db, a, key);
     assert.deepEqual(
-      fields.map((f) => [f.id, f.kind, f.value, f.movingOn]).sort(),
-      [[home.id, "postal_address", "1 Old Rd, Newtown NSW 2042", null], [name.id, "preferred_name", "Philip", null]].sort(),
+      fields.map((f) => [f.id, f.kind, f.value]).sort(),
+      [[home.id, "postal_address", "1 Old Rd, Newtown NSW 2042"], [name.id, "preferred_name", "Philip"]].sort(),
       "the saved fields are exactly as they were",
     );
     assert.equal(await countIdentitySuggestions(db, a), 3);
@@ -254,22 +256,21 @@ test("a declined suggestion keeps only its match key and is never suggested agai
   }
 });
 
-test("accepting a suggestion saves it About you (with an address's moving-on date) and removes the suggestion", async () => {
+test("accepting a suggestion saves it About you and removes the suggestion", async () => {
   const db = await freshDb();
   try {
     const a = await makeUser(db, "suggest-accept");
     const key = dek();
-    const address = await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 Example St, Bondi NSW 2026", movingOn: "2027-01-15" }), key);
+    const address = await suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "12 Example St, Bondi NSW 2026" }), key);
     const email = await suggestIdentityDetail(db, suggestion(a), key);
 
     const saved = await withTransaction(db, (tx) => acceptIdentitySuggestion(tx, a, address.id!, key));
     assert.ok(saved);
     assert.equal(saved.kind, "postal_address");
     assert.equal(saved.value, "12 Example St, Bondi NSW 2026");
-    assert.equal(saved.movingOn, "2027-01-15");
 
     const fields = await listIdentityFields(db, a, key);
-    assert.deepEqual(fields.map((f) => [f.id, f.kind, f.value, f.movingOn]), [[saved.id, "postal_address", "12 Example St, Bondi NSW 2026", "2027-01-15"]]);
+    assert.deepEqual(fields.map((f) => [f.id, f.kind, f.value]), [[saved.id, "postal_address", "12 Example St, Bondi NSW 2026"]]);
     assert.deepEqual((await listIdentitySuggestions(db, a, key)).map((s) => s.id), [email.id], "the accepted suggestion is gone");
     assert.equal((await db.query("SELECT 1 FROM identity_suggestions WHERE id = $1", [address.id])).rows.length, 0, "deleted, not kept");
     assert.equal(await acceptIdentitySuggestion(db, a, address.id!, key), undefined, "accepting twice saves nothing more");
@@ -277,7 +278,6 @@ test("accepting a suggestion saves it About you (with an address's moving-on dat
     // Accepting without an open transaction runs in one of its own.
     const accepted = await acceptIdentitySuggestion(db, a, email.id!, key);
     assert.equal(accepted?.value, "phil.new@example.com");
-    assert.equal(accepted?.movingOn, null);
     assert.equal(await countIdentitySuggestions(db, a), 0);
 
     // Now saved, the same detail is not suggested again.
@@ -327,16 +327,11 @@ test("what a suggestion may hold is checked before anything is written", async (
     await assert.rejects(suggestIdentityDetail(db, suggestion(a, { value: "   " }), key), /empty/i);
     await assert.rejects(suggestIdentityDetail(db, suggestion(a, { kind: "name" as never, value: "Phil" }), key), /kind/i, "a name is never suggested");
     await assert.rejects(suggestIdentityDetail(db, suggestion(a, { kind: "passport" as never, value: "X1" }), key), /kind/i);
-    await assert.rejects(suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "1 St", movingOn: "next March" }), key), /date/i);
-    await assert.rejects(suggestIdentityDetail(db, suggestion(a, { kind: "postal_address", value: "1 St", movingOn: "2027-02-30" }), key), /date/i);
     assert.equal((await rows(db, a)).length, 0);
 
-    // A moving-on date belongs to an address only.
-    await suggestIdentityDetail(db, suggestion(a, { kind: "phone", value: "+61 400 000 000", movingOn: "2027-01-01" }), key);
     // The value is kept as given, apart from surrounding whitespace.
     await suggestIdentityDetail(db, suggestion(a, { value: "  Phil.New@Example.com " }), key);
     const byKind = new Map((await listIdentitySuggestions(db, a, key)).map((s) => [s.kind, s]));
-    assert.equal(byKind.get("phone")!.movingOn, null);
     assert.equal(byKind.get("email")!.value, "Phil.New@Example.com");
   } finally {
     await db.close();

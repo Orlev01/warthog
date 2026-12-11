@@ -1073,12 +1073,12 @@ test("removing a card deletes its card-only billing address unless another card 
   }
 });
 
-test("the page loads each card's billing address and every address the person can choose, upcoming moves last", async () => {
+test("the page loads each card's billing address and every address the person can choose", async () => {
   const db = await freshDb();
   const keyWrapper = makeKeyWrapper();
   try {
     const { userId, dek } = await makeUserWithDek(db, keyWrapper, "billing-load");
-    await saveIdentityField(db, { userId, kind: "postal_address", value: "9 New Rd", movingOn: "2099-03-01" }, dek);
+    await saveIdentityField(db, { userId, kind: "postal_address", value: "9 New Rd" }, dek);
     const home = await seedBillingAddress(db, userId, dek, "1 Home St");
     await seedCard(db, userId, { nickname: "Home card", billingAddressId: home });
     await seedCard(db, userId, { nickname: "Broken", billingAddressId: null });
@@ -1086,7 +1086,8 @@ test("the page loads each card's billing address and every address the person ca
     const byNick = Object.fromEntries(loaded.cards.map((c) => [c.nickname, c.billing]));
     assert.deepEqual(byNick["Home card"], { text: "1 Home St", source: "postal" });
     assert.equal(byNick["Broken"], null, "a card with no billing address says so");
-    assert.deepEqual(loaded.billingAddresses.map((c) => [c.value, c.upcoming]), [["1 Home St", false], ["9 New Rd", true]]);
+    assert.deepEqual(loaded.billingAddresses.map((c) => c.value).sort(), ["1 Home St", "9 New Rd"]);
+    assert.ok(loaded.billingAddresses.every((c) => !("upcoming" in c) && !("movingOn" in c)), "a choice carries no moving date");
   } finally {
     await db.close();
   }

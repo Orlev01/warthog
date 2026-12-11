@@ -17,12 +17,17 @@ import {
   type SaveLowTierFieldInput,
   type UpdateLowTierFieldInput,
   type SaveHighTierFieldInput,
+  type UpdateHighTierFieldInput,
   type RaiseFieldToHighTierInput,
+  type FieldInput,
+  type FileInput,
+  type OpenedHighTierField,
 } from "./actions";
 import { aboutYouNotice, aboutYouReturnUrl, type AboutYouNotice } from "./notices";
 import { IdentityView } from "@/components/vault/identity-view";
 import { RecoveryPhraseSettings } from "@/components/vault/recovery-phrase-settings";
 import { listMethods } from "@/server/db/vault-unlock-methods";
+import { selectBlobStore } from "@/server/storage/blob";
 import { PageContainer } from "@/components/shell/page-container";
 import type { Metadata } from "next";
 
@@ -32,8 +37,8 @@ export const metadata: Metadata = { title: "About you" };
 // E11-S15 — Vault identity page (the thin protected-page loader over the tested
 // `createIdentityActions` seam, `./actions`). It reads the signed-in session from the
 // host-locked `__Host-wh_session` cookie, turns it (via the seam's `load`) into the
-// person's own identity — low-tier values decrypted, high-tier fields as metadata
-// only — and mounts the already-render-tested <IdentityView/> over it.
+// person's own identity — everyday values decrypted, protected details as metadata only
+// — and mounts <IdentityView/> over it, with the server actions below.
 //
 // Thin by design (the server-composition-roots addendum): the per-request cookie is
 // read BEFORE `getServerDb()` so `next build` marks the page dynamic and never
@@ -46,9 +51,11 @@ export const metadata: Metadata = { title: "About you" };
 
 const SESSION_COOKIE = "__Host-wh_session";
 
-// Per-request resolution for the low-tier server actions: re-read the cookie, verify the
-// session and build the actions over fresh handles (never the loader's — the
-// server-composition-roots addendum). Null when the session no longer verifies.
+// Per-request resolution for the server actions: re-read the cookie, verify the session
+// and build the actions over fresh handles (never the loader's — the
+// server-composition-roots addendum). Null when the session no longer verifies. Each
+// action takes the owner from the verified session (never the body) and reports every
+// outcome in plain words rather than failing silently.
 async function requestIdentityActions(): Promise<{
   session: Session;
   actions: IdentityActions;
@@ -64,17 +71,22 @@ async function requestIdentityActions(): Promise<{
     nodeEnv: requestConfig.nodeEnv,
     localKek: requestConfig.devKek,
   });
+  const blob = selectBlobStore({
+    nodeEnv: requestConfig.nodeEnv,
+    account: requestConfig.blob.account,
+    container: requestConfig.blob.container,
+  });
   return {
     session: requestSession,
-    actions: createIdentityActions({ db: requestDb, keyWrapper: requestKeyWrapper }),
+    actions: createIdentityActions({ db: requestDb, keyWrapper: requestKeyWrapper, blob, clock: systemClock }),
   };
 }
 
-// A boundary rejection (a 4xx HttpError — a malformed id, an empty or oversized value, a
-// non-date) comes back to the form as a plain refusal it can explain, never a crash.
-async function reportRefusals(
-  run: () => Promise<{ ok: boolean; reason?: string }>,
-): Promise<{ ok: boolean; reason?: string }> {
+// A boundary rejection (a 4xx HttpError — a malformed id, an empty or oversized value, an
+// unknown kind) comes back to the form as a plain refusal it can explain, never a crash.
+async function reportRefusals<T extends { ok: boolean; reason?: string }>(
+  run: () => Promise<T>,
+): Promise<T | { ok: false; reason: string }> {
   try {
     return await run();
   } catch (error) {
@@ -83,19 +95,79 @@ async function reportRefusals(
   }
 }
 
-// Save a NEW everyday detail for the session person (review fix G1 — the "Add a detail"
-// form).
-async function saveLowTierField(
-  input: SaveLowTierFieldInput,
-): Promise<{ ok: boolean; reason?: string }> {
+// Run one of the session person's About you changes, and refresh the page when it worked.
+async function change<T extends { ok: boolean; reason?: string }>(
+  run: (request: { session: Session; actions: IdentityActions }) => Promise<T>,
+): Promise<T | { ok: false; reason: string }> {
+  const request = await requestIdentityActions();
+  if (!request) return { ok: false, reason: "unauthenticated" };
+  const result = await reportRefusals(() => run(request));
+  if (result.ok) revalidatePath("/vault");
+  return result;
+}
+
+// Everyday details: add, re-save and remove (review fix G1; docs/adr/vault-details.md).
+async function saveLowTierField(input: SaveLowTierFieldInput) {
+  "use server";
+  return change(({ session, actions }) => actions.saveLowTierField(session, input));
+}
+
+async function updateLowTierField(input: UpdateLowTierFieldInput) {
+  "use server";
+  return change(({ session, actions }) => actions.updateLowTierField(session, input));
+}
+
+async function removeLowTierField(input: FieldInput) {
+  "use server";
+  return change(({ session, actions }) => actions.removeLowTierField(session, input));
+}
+
+// Protected details: each stores ONLY what the device sealed (ciphertext + metadata).
+async function saveHighTierField(input: SaveHighTierFieldInput) {
+  "use server";
+  return change(({ session, actions }) => actions.saveHighTierField(session, input));
+}
+
+async function updateHighTierField(input: UpdateHighTierFieldInput) {
+  "use server";
+  return change(({ session, actions }) => actions.updateHighTierField(session, input));
+}
+
+async function removeHighTierField(input: FieldInput) {
+  "use server";
+  return change(({ session, actions }) => actions.removeHighTierField(session, input));
+}
+
+async function raiseFieldToHighTier(input: RaiseFieldToHighTierInput) {
+  "use server";
+  return change(({ session, actions }) => actions.raiseFieldToHighTier(session, input));
+}
+
+// Hand a protected detail's locked copy back to the owner's device to open. Nothing
+// changes, so nothing is refreshed.
+async function openHighTierField(input: FieldInput): Promise<OpenedHighTierField> {
   "use server";
   const request = await requestIdentityActions();
   if (!request) return { ok: false, reason: "unauthenticated" };
-  const result = await reportRefusals(() => request.actions.saveLowTierField(request.session, input));
-  if (result.ok) {
-    revalidatePath("/vault");
-  }
-  return result;
+  return reportRefusals(() => request.actions.openHighTierField(request.session, input));
+}
+
+// Keep a device-sealed file with a protected detail: the form carries the detail's id, the
+// sealed name and type, and the sealed bytes.
+async function attachProtectedFile(formData: FormData) {
+  "use server";
+  const text = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  return change(({ session, actions }) =>
+    actions.attachProtectedFile(session, { fieldId: text("fieldId"), meta: text("meta"), file: formData.get("file") }),
+  );
+}
+
+async function removeProtectedFile(input: FileInput) {
+  "use server";
+  return change(({ session, actions }) => actions.removeProtectedFile(session, input));
 }
 
 // Add or decline one of the session person's suggestions (docs/adr/profile-build.md): the
@@ -129,23 +201,6 @@ async function declineSuggestion(formData: FormData): Promise<void> {
   await answerSuggestion(formData, "suggestion_declined", (actions, session, input) => actions.declineSuggestion(session, input));
 }
 
-// Re-save one of the session person's OWN everyday details (review fix G1 — the per-field
-// Save), including a postal address's moving-on date.
-async function updateLowTierField(
-  input: UpdateLowTierFieldInput,
-): Promise<{ ok: boolean; reason?: string }> {
-  "use server";
-  const request = await requestIdentityActions();
-  if (!request) return { ok: false, reason: "unauthenticated" };
-  const result = await reportRefusals(() =>
-    request.actions.updateLowTierField(request.session, input),
-  );
-  if (result.ok) {
-    revalidatePath("/vault");
-  }
-  return result;
-}
-
 export default async function VaultPage({
   searchParams,
 }: {
@@ -170,79 +225,21 @@ export default async function VaultPage({
   // phrase panel can say whether a vault recovery phrase exists (review fix W1).
   const unlockMethods = await listMethods(db, session.userId);
 
-  // The live high-tier flows' submit seams: server actions that re-verify the session and
-  // store ONLY the device-sealed submission (ciphertext + metadata) through the tested
-  // `saveHighTierField` / `raiseFieldToHighTier` actions. Each re-resolves
-  // config/db/session/KeyWrapper per request (never closing over the loader's handles — the
-  // server-composition-roots addendum), takes the owner from the verified session (never the
-  // body), and reports every outcome in plain words rather than failing silently.
-  async function saveHighTierField(
-    submission: SaveHighTierFieldInput,
-  ): Promise<{ ok: boolean; reason?: string }> {
-    "use server";
-    const requestToken = (await cookies()).get(SESSION_COOKIE)?.value ?? null;
-    const requestConfig = loadConfig();
-    const requestDb = await getServerDb();
-    const requestSession = requestToken
-      ? await verifySession(requestDb, requestToken, { clock: systemClock })
-      : null;
-    if (!requestSession) {
-      return { ok: false, reason: "unauthenticated" };
-    }
-    const requestKeyWrapper = selectKeyWrapper({
-      nodeEnv: requestConfig.nodeEnv,
-      localKek: requestConfig.devKek,
-    });
-    const result = await createIdentityActions({
-      db: requestDb,
-      keyWrapper: requestKeyWrapper,
-    }).saveHighTierField(requestSession, submission);
-    if (result.ok) {
-      // Re-run this page's loader so the new high-tier detail lists (by label) right after
-      // the device flow submits — no manual reload.
-      revalidatePath("/vault");
-    }
-    return result;
-  }
-
-  async function raiseFieldToHighTier(
-    submission: RaiseFieldToHighTierInput,
-  ): Promise<{ ok: boolean; reason?: string }> {
-    "use server";
-    const requestToken = (await cookies()).get(SESSION_COOKIE)?.value ?? null;
-    const requestConfig = loadConfig();
-    const requestDb = await getServerDb();
-    const requestSession = requestToken
-      ? await verifySession(requestDb, requestToken, { clock: systemClock })
-      : null;
-    if (!requestSession) {
-      return { ok: false, reason: "unauthenticated" };
-    }
-    const requestKeyWrapper = selectKeyWrapper({
-      nodeEnv: requestConfig.nodeEnv,
-      localKek: requestConfig.devKek,
-    });
-    const result = await createIdentityActions({
-      db: requestDb,
-      keyWrapper: requestKeyWrapper,
-    }).raiseFieldToHighTier(requestSession, submission);
-    if (result.ok) {
-      // The low-tier plaintext is now removed and the detail is high tier — refresh the
-      // loader so the screen reflects both.
-      revalidatePath("/vault");
-    }
-    return result;
-  }
-
   return (
     <PageContainer>
       <IdentityView
         lowTierFields={data.lowTierFields}
         highTierFields={data.highTierFields}
         saveHighTierField={saveHighTierField}
+        updateHighTierField={updateHighTierField}
+        removeHighTierField={removeHighTierField}
+        openHighTierField={openHighTierField}
+        attachProtectedFile={attachProtectedFile}
+        removeProtectedFile={removeProtectedFile}
         raiseFieldToHighTier={raiseFieldToHighTier}
         saveLowTierField={saveLowTierField}
         updateLowTierField={updateLowTierField}
+        removeLowTierField={removeLowTierField}
         suggestions={data.suggestions}
         acceptSuggestion={acceptSuggestion}
         declineSuggestion={declineSuggestion}

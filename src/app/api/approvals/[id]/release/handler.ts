@@ -71,6 +71,7 @@ import { storeFingerprint } from "../../../../../server/db/release-fingerprints"
 import { timeZoneFor } from "../../../../../server/spending/time-zone";
 import { withTransaction } from "../../../../../server/db/index";
 import { isReleaseRequest } from "../../../../../domain/approvals/release-kind";
+import { releasedValueParts } from "../../../../../domain/vault/protected-details";
 import { createRedactingRecorder } from "../../../../../server/mcp/recorder";
 import { fingerprint } from "../../../../../server/crypto/hmac";
 import { releaseStore, type ReleaseStore } from "../../../../../server/crypto/release-store";
@@ -369,7 +370,11 @@ export function createReleaseHandler(
         }
 
         if(kind === "high_tier" && fieldId) await tx.query("UPDATE approvals SET released_field_id = $1 WHERE user_id = $2 AND id = $3",[fieldId,userId,id]);
-        await storeFingerprint(tx, { userId, fingerprint: fingerprint(dek, value) }, clock);
+        // A document is released as its fields (docs/adr/vault-details.md), so each field is
+        // fingerprinted too: redaction then catches its passport or licence number on its own.
+        for (const part of kind === "high_tier" ? releasedValueParts(value) : [value]) {
+          await storeFingerprint(tx, { userId, fingerprint: fingerprint(dek, part) }, clock);
+        }
 
         // Record the release in the activity feed, in the same transaction (brief: the
         // release is recorded without the value; a card's approved amount and merchant

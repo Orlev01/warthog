@@ -19,7 +19,7 @@ const CREDENTIAL_TABLES = [
 export async function prepareIsolatedRestore(options: {
   db: Db; blobs: BlobStore; snapshot: JournalSnapshot; restorePoint: Date; now: Date;
 }): Promise<{
-  deletedAccounts: number; deletedReceiptBlobs: number;
+  deletedAccounts: number; deletedReceiptBlobs: number; deletedProtectedFileBlobs: number;
   requiresCredentialReenrollment: true; trafficMayOpen: false;
 }> {
   const journalIds = planDeletionReconciliation(options.snapshot, options.restorePoint, options.now);
@@ -36,12 +36,16 @@ export async function prepareIsolatedRestore(options: {
     // The blob store must also be isolated. A failed delete rolls back SQL and
     // leaves traffic closed; idempotent blob removal permits a bounded retry.
     for (const row of receipts.rows) await options.blobs.delete(String(row.blob_key));
+    // The files kept with protected details (docs/adr/vault-details.md), likewise.
+    const protectedFiles = await tx.query("SELECT blob_key FROM protected_files WHERE user_id = ANY($1::uuid[])", [ids]);
+    for (const row of protectedFiles.rows) await options.blobs.delete(String(row.blob_key));
     for (const table of CREDENTIAL_TABLES) await tx.query(`DELETE FROM ${table}`);
     await tx.query("UPDATE agents SET status = 'disconnected'");
     await tx.query("DELETE FROM jobs");
     await tx.query("DELETE FROM approvals");
     const removed = await tx.query("DELETE FROM users WHERE id = ANY($1::uuid[]) RETURNING id", [ids]);
     return { deletedAccounts: removed.rows.length, deletedReceiptBlobs: receipts.rows.length,
+      deletedProtectedFileBlobs: protectedFiles.rows.length,
       requiresCredentialReenrollment: true, trafficMayOpen: false };
   });
 }

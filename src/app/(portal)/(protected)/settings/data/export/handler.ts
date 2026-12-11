@@ -114,7 +114,7 @@ export function createExportHandler(deps: ExportHandlerDeps): (request: Request)
       const { cardBillingAddresses: _valuesOnly, ...profile } = outcome.document.profile;
       const document = { ...outcome.document, profile: {
         ...profile,
-        fields: fields.map(({ id, kind, value, movingOn }) => ({ id, kind, value, movingOn })),
+        fields: fields.map(({ id, kind, value }) => ({ id, kind, value })),
         ...(billing.length ? { cardBillingAddresses: billing.map(({ id, value }) => ({ id, value })) } : {}),
       } };
       return Response.json({ document, protectedVault: await exportProtectedVault(db, session.userId) }, { headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });

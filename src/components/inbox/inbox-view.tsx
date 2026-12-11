@@ -26,6 +26,7 @@ import { ListToolbar } from "@/components/ui/list-toolbar";
 import { WorkspaceHeading } from "@/components/shell/workspace-surfaces";
 import { AgentMark } from "@/components/ui/brand-mark";
 import { NOTHING_WAITING } from "@/domain/approvals/inbox-copy";
+import { protectedReleaseValue, type ProtectedDetailType } from "@/domain/vault/protected-details";
 import { hrefWith } from "@/lib/href";
 import type { UnlockRequest } from "@/client/vault/unlock";
 import { ReleaseRejectedError } from "@/client/vault/release";
@@ -79,6 +80,11 @@ export type HighTierFieldView = {
   id: string;
   label: string;
   ciphertext: string;
+  // What it is and who issued it (docs/adr/vault-details.md), so the device can hand a
+  // document over as its fields. Optional so a prop-driven render that predates them still
+  // type-checks; without a type the opened value is handed over as it is.
+  type?: ProtectedDetailType;
+  issuer?: string | null;
 };
 
 // A pending request awaiting the person's decision, as the view renders it. A high-tier
@@ -945,6 +951,9 @@ export interface ReleaseInput {
   readonly securityCode?: string;
   // The chosen card's checkout details (card releases only).
   readonly card?: CardCheckoutDetails;
+  // The chosen protected detail (high-tier releases only): a document is handed over as
+  // its fields, built here on the device from the opened value.
+  readonly detail?: { readonly type: ProtectedDetailType; readonly issuer?: string | null; readonly label: string };
 }
 
 // A failed release carries plain copy and, when the server refused it, the server's
@@ -964,6 +973,8 @@ const DECRYPT_FAILED_COPY =
   "We couldn't open that saved value on your device. Please try again.";
 const RELEASE_FAILED_COPY =
   "We couldn't complete the release just now. Please try again.";
+const EMPTY_DETAIL_COPY =
+  "That detail has nothing saved in it yet. Fill it in on About you, then approve and release again.";
 
 // Plain copy for each reason the server refuses a release with — what happened and what
 // to do next (never "try again" when trying again cannot help).
@@ -1004,10 +1015,13 @@ export function createReleaseFlow(deps: ReleaseFlowDeps): ReleaseFlow {
     // security code (which is never stored) and the card's non-secret checkout details —
     // expiry, name on card, billing address (review fix W6; an unknown one is null, so
     // the agent always gets the same shape); a high-tier release hands over the value
-    // alone. The plaintext travels only in this single request.
+    // alone, a document as its fields (docs/adr/vault-details.md). The plaintext travels
+    // only in this single request.
     const payload =
       input.securityCode === undefined
-        ? value
+        ? input.detail
+          ? protectedReleaseValue(input.detail, value)
+          : value
         : JSON.stringify({
             number: value,
             securityCode: input.securityCode,
@@ -1016,6 +1030,8 @@ export function createReleaseFlow(deps: ReleaseFlowDeps): ReleaseFlow {
             cardholderName: input.card?.cardholderName ?? null,
             billingAddress: input.card?.billingAddress ?? null,
           });
+
+    if (payload === "") return { ok: false, error: EMPTY_DETAIL_COPY };
 
     // 3. Post the released value to the approval's release endpoint. A refusal with a
     //    known reason is reported in its own plain words (with the reason, so the

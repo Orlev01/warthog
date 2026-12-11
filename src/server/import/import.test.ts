@@ -117,7 +117,6 @@ async function makeUser(db: Db, who: string): Promise<string> {
 interface ProfileField {
   readonly kind: string;
   readonly value: string;
-  readonly movingOn: string | null;
 }
 interface ExportDoc {
   version: number;
@@ -146,9 +145,9 @@ function fullExport(t: string, overrides: Partial<ExportDoc> = {}): ExportDoc {
       name: `Robin ${t}`,
       email: `robin-${t}@example.com`,
       fields: [
-        { kind: "name", value: `Robin ${t}`, movingOn: null },
-        { kind: "email", value: `robin-${t}@example.com`, movingOn: null },
-        { kind: "postal_address", value: `14 Warthog Lane ${t}`, movingOn: "2027-03-01" },
+        { kind: "name", value: `Robin ${t}` },
+        { kind: "email", value: `robin-${t}@example.com` },
+        { kind: "postal_address", value: `14 Warthog Lane ${t}` },
       ],
     },
     preferences: {
@@ -268,7 +267,6 @@ test("AC1: a valid export restores every content section, readable under the ses
     assert.equal(name.value, `Robin ${t}`, "the name identity field round-trips");
     const postal = one(fields, (f) => f.kind, "postal_address", "postal field");
     assert.equal(postal.value, `14 Warthog Lane ${t}`, "the postal address round-trips");
-    assert.equal(String(postal.movingOn), "2027-03-01", "the moving-on date round-trips");
 
     // preferences — the whole communication-style profile is restored.
     const prefs = await getPreferences(db, userId, dek);
@@ -309,6 +307,31 @@ test("AC1: a valid export restores every content section, readable under the ses
     assert.equal(records[0]!.kind, "subscription", "the record kind round-trips");
     assert.deepEqual(records[0]!.fields, { name: `Streamly ${t}`, amount: 15 }, "the record fields round-trip");
     assert.equal(String(records[0]!.dueDate), "2027-01-15", "the record due date round-trips");
+  } finally {
+    await db.close();
+  }
+});
+
+// An export made before the moving date was removed (docs/adr/vault-details.md) still carries a
+// postal address's `movingOn`: it imports, the address is restored and the date is ignored.
+test("an older export whose postal address carries a moving-on date imports, and the date is ignored", async () => {
+  const db = await freshDb();
+  try {
+    const t = tag();
+    const userId = await makeUser(db, "import-moving");
+    const dek = freshDek();
+    const older = fullExport(t);
+    older.profile.fields = [
+      { kind: "name", value: `Robin ${t}`, movingOn: null },
+      { kind: "postal_address", value: `9 New Rd ${t}`, movingOn: "2027-03-01" },
+    ] as unknown as ProfileField[];
+
+    await importExportDocument(db, userId, older, dek, CLOCK);
+
+    const fields = await listIdentityFields(db, userId, dek);
+    const postal = one(fields, (f) => f.kind, "postal_address", "postal field");
+    assert.equal(postal.value, `9 New Rd ${t}`, "the address is restored");
+    assert.deepEqual(Object.keys(postal).sort(), ["id", "kind", "userId", "value"], "no moving-on date is kept");
   } finally {
     await db.close();
   }

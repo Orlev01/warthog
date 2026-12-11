@@ -14,7 +14,7 @@ import { LOW_TIER_KIND_LABELS } from "./low-tier-detail-flow";
 // the everyday details whenever something is waiting; with nothing waiting it isn't shown.
 //
 // Each suggestion is its own row, confirmed on its own (there is no "Add all"): the kind, the
-// value (an address with the date they're moving there), where the agent says it found it in
+// value, where the agent says it found it in
 // plain words, and a mark when it differs from the detail of that kind they already have. Add
 // and Not mine are plain forms that post the suggestion's id to the page's server actions, so
 // they work before the page's JavaScript has loaded. Add is a secondary action: the page's one
@@ -34,7 +34,6 @@ export type IdentitySuggestionView = {
   id: string;
   kind: IdentitySuggestionKind;
   value: string;
-  movingOn: string | null;
   source: { service: string; date?: string; sender?: string };
   agentName: string;
   differsFrom?: boolean;
@@ -122,7 +121,6 @@ function SuggestionRow({
   const label = kindLabel(suggestion.kind);
   const named = `${label.toLowerCase()} suggestion`;
   const valueId = `about-you-suggestion-${suggestion.id}`;
-  const movingOn = suggestion.kind === "postal_address" ? calendarDay(suggestion.movingOn) : null;
   return (
     <li className={LIST_ROW}>
       <div className="flex min-w-0 flex-col gap-3">
@@ -130,7 +128,6 @@ function SuggestionRow({
           <p className="text-sm text-fg-muted">{label}</p>
           <p id={valueId} className="min-w-0 font-medium text-fg [overflow-wrap:anywhere]">
             {suggestion.value}
-            {movingOn ? <span className="font-normal text-fg-muted"> · moving here on {movingOn}</span> : null}
           </p>
           <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{suggestionSourceLine(suggestion)}</p>
           {suggestion.differsFrom ? (

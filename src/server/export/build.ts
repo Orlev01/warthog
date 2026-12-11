@@ -82,11 +82,7 @@ function buildProfile(fields: IdentityField[], billing: CardBillingAddress[]): E
   return {
     name: firstValue("name"),
     email: firstValue("email"),
-    fields: fields.map((field) => ({
-      kind: field.kind,
-      value: field.value,
-      movingOn: field.movingOn ?? null,
-    })),
+    fields: fields.map((field) => ({ kind: field.kind, value: field.value })),
     ...(billing.length ? { cardBillingAddresses: billing.map(({ value }) => ({ value })) } : {}),
   };
 }

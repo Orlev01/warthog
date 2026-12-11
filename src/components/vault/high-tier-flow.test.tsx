@@ -144,6 +144,18 @@ const FIXED_VK = bytes(32, 11);
 const FIXED_PRF = bytes(32, 7);
 const PRF_SALT = bytes(16, 13);
 
+// What a protected detail's ciphertext opens to: since documents (docs/adr/vault-details.md)
+// a value is sealed as the one field of its type, `{"v":1,"fields":{…}}`.
+async function openedValue(ciphertext: string): Promise<string> {
+  const content = JSON.parse(await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, ciphertext)) as {
+    v: number;
+    fields: Record<string, string>;
+  };
+  assert.equal(content.v, 1, "sealed in the documents format");
+  return Object.values(content.fields)[0] ?? "";
+}
+
+
 function toBase64Url(b: Uint8Array): string {
   return Buffer.from(b).toString("base64url");
 }
@@ -485,7 +497,7 @@ test("AC1 — a first add creates the vault key, saves its passkey-wrapped envel
     `the submission carries the sealed value as a "v1:" ciphertext; submission=${JSON.stringify(sub)}`,
   );
   assert.equal(
-    await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, sub.ciphertext),
+    await openedValue(sub.ciphertext),
     SECRET_VALUE,
     "the submitted ciphertext decrypts to the entered value under the created vault key",
   );
@@ -539,12 +551,12 @@ test("AC1 — a second add unlocks the existing vault key (no new key) and seals
   // Both details' ciphertext decrypts under the SAME vault key the first add created.
   assert.equal(save.count, 2, "two details were submitted");
   assert.equal(
-    await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, save.subs[0]!.ciphertext),
+    await openedValue(save.subs[0]!.ciphertext),
     SECRET_VALUE,
     "the first detail decrypts under the vault key",
   );
   assert.equal(
-    await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, save.subs[1]!.ciphertext),
+    await openedValue(save.subs[1]!.ciphertext),
     "DOB-1990-07-14",
     "the second detail decrypts under the SAME vault key",
   );
@@ -589,7 +601,7 @@ test("AC2 — raising a field re-seals its value on the device and submits the c
     `the raise carries a sealed "v1:" ciphertext; submission=${JSON.stringify(sub)}`,
   );
   assert.equal(
-    await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, sub.ciphertext),
+    await openedValue(sub.ciphertext),
     RAISE_VALUE,
     "the re-sealed ciphertext decrypts to the field's current value under the vault key",
   );
@@ -640,7 +652,7 @@ test("AC2 — raising a field on an already-set-up vault unlocks the existing ke
   assert.equal(createKey.count, 1, "raising does NOT create a new vault key when one exists");
   assert.equal(raise.count, 1, "the raise is submitted");
   assert.equal(
-    await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, raise.subs[0]!.ciphertext),
+    await openedValue(raise.subs[0]!.ciphertext),
     RAISE_VALUE,
     "the raise re-seals the field's value under the SAME vault key",
   );
@@ -722,7 +734,7 @@ test("AC3 — the plaintext value never appears in any request body, browser sto
 
     // Sanity: it DID submit a ciphertext that genuinely decrypts to the value ...
     assert.equal(
-      await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, save.subs[0]!.ciphertext),
+      await openedValue(save.subs[0]!.ciphertext),
       SECRET_VALUE,
       "the value was sealed and submitted as ciphertext",
     );
@@ -993,7 +1005,7 @@ test("W1 — the recovery phrase unlocks the vault for a new detail when the pas
 
   assert.equal(ctx.flow.getState().status, "saved", `error=${ctx.flow.getState().error}`);
   assert.equal(createKey.count, 1, "the original vault key, never a new one");
-  assert.equal(await decryptValue(FIXED_VK as Uint8Array<ArrayBuffer>, save.subs[0]!.ciphertext), "DL998877");
+  assert.equal(await openedValue(save.subs[0]!.ciphertext), "DL998877");
   assert.ok(ctx.flow.getUnlockState().notice, "a plain note says the phrase is needed on this device");
 });
 
@@ -1020,4 +1032,29 @@ test("a raise refused because a card uses the address says to change the card's 
   assert.equal(ctx.flow.getState().status, "error");
   assert.equal(ctx.flow.getState().error, BILLING_IN_USE_COPY);
   assert.equal(ctx.savedCount, 0);
+});
+
+// Vault details (docs/adr/vault-details.md): making an everyday date of birth protected keeps
+// it a date of birth, so an agent can still ask for "date_of_birth"; anything else becomes
+// "Something else" under its own name.
+test("making a date of birth protected keeps its type; another detail becomes a custom one", () => {
+  const unused = (async () => {
+    throw new Error("not called");
+  }) as never;
+  const dob = createHighTierFlow({
+    mode: "raise",
+    field: { id: "f-dob", value: "1990-05-14", label: "Date of birth", kind: "date_of_birth" },
+    fetch: unused,
+    startAuthentication: unused,
+    createVaultKey: unused,
+  });
+  assert.equal(dob.getState().type, "date_of_birth");
+  const email = createHighTierFlow({
+    mode: "raise",
+    field: { id: "f-email", value: "ada@example.com", label: "Email", kind: "email" },
+    fetch: unused,
+    startAuthentication: unused,
+    createVaultKey: unused,
+  });
+  assert.equal(email.getState().type, "custom");
 });

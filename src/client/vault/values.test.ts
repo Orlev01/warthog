@@ -38,7 +38,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 
-import { encryptValue, decryptValue } from "./values";
+import { encryptValue, decryptValue, encryptBytes, decryptBytes } from "./values";
 
 const KEY_BYTES = 32; // the vault key is a 256-bit = 32-byte AES key
 
@@ -235,4 +235,23 @@ test("decrypt of an unrecognised-version envelope throws", async () => {
     relabelled,
     "an unrecognised version marker must be rejected, never mis-decoded as v1",
   );
+});
+
+
+// A protected detail's files (docs/adr/vault-details.md) are sealed as raw bytes, nonce ||
+// ciphertext || tag, under the same vault key.
+test("a file's bytes round-trip under the vault key, and a wrong key or a tampered byte rejects", async () => {
+  const vaultKey = freshVaultKey() as Uint8Array<ArrayBuffer>;
+  const file = new Uint8Array(4096).map((_, i) => (i * 31) % 256) as Uint8Array<ArrayBuffer>;
+  const sealed = await encryptBytes(vaultKey, file);
+  assert.equal(sealed.byteLength, file.byteLength + 28, "a 12-byte nonce before and a 16-byte tag after");
+  assert.ok(!Buffer.from(sealed).includes(Buffer.from(file.subarray(0, 64))), "no readable run of the file");
+  assert.deepEqual(await decryptBytes(vaultKey, sealed), file);
+  assert.notDeepEqual(await encryptBytes(vaultKey, file), sealed, "a fresh nonce every time");
+
+  await assert.rejects(decryptBytes(freshVaultKey() as Uint8Array<ArrayBuffer>, sealed));
+  const tampered = Uint8Array.from(sealed);
+  tampered[100] = tampered[100]! ^ 1;
+  await assert.rejects(decryptBytes(vaultKey, tampered));
+  await assert.rejects(decryptBytes(vaultKey, sealed.subarray(0, 20) as Uint8Array<ArrayBuffer>));
 });

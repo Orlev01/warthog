@@ -307,8 +307,8 @@ a row on the tab shown (a booking, something finished) opens the item's page.
 - Migration 0121 drops `moving_checklist`. Its items were worked out from addresses and records, so
   nothing the person wrote is lost.
 - The catalogue's `holdsAddress` flag is removed, and so is the landing card.
-- An address's moving date stays in About you, and agents still get the upcoming address until the
-  day.
+- An address's moving date stayed in About you until it too was removed on 10 December 2026
+  ([vault details](vault-details.md)).
 
 **Account details.** Kinds the person holds an account, policy or membership with are marked
 `account` (35 built-in kinds, every bill kind among them; a person's own standing kind can take `account: true`). Each gets two

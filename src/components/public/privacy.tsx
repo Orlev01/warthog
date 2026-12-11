@@ -60,8 +60,9 @@ export function Privacy({ links = RELATIVE_LINKS }: { links?: PublicLinks } = {}
         <PublicSection id="sensitive-details" title="Your most sensitive details are encrypted on your device">
           <p>
             Your most sensitive identity details &mdash; such as your passport or licence
-            numbers &mdash; and your cards are encrypted on your own device, with a key
-            that stays with you. Warthog only ever stores the encrypted version.
+            numbers, and any scans or photos of documents you keep with them &mdash; and your
+            cards are encrypted on your own device, with a key that stays with you. Warthog only
+            ever stores the encrypted version.
           </p>
           <p>
             That means Warthog&#39;s servers cannot read them, and not even our staff can

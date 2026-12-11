@@ -216,7 +216,7 @@ const requestIdentityDetailSchema = z.object({
     .min(1)
     .max(MAX_FIELD)
     .describe(
-      "Which detail you need: date_of_birth, passport, driver_licence, car_registration, or the label of a custom field.",
+      "Which detail you need: passport, driver_licence, medicare_card, proof_of_age_card, birth_certificate, citizenship_certificate, visa, national_id, car_registration, date_of_birth (when the person keeps it protected), or the name of a detail they added.",
     ),
   purpose: z
     .string()
@@ -252,7 +252,7 @@ const CORE_TOOL_SPECS: readonly CoreToolSpec[] = [
   {
     name: "request_identity_detail",
     description:
-      "Ask the person to release one high-tier identity detail (such as a passport or driver licence) for a stated purpose. The person approves each request; you get pending_approval, wait with check_approval, then collect the value once with collect_release.",
+      "Ask the person to release one protected identity detail (such as their passport, driver licence or Medicare card) for a stated purpose. Everyday details such as their date of birth are in get_context's profile and need no request. The person approves each request; you get pending_approval, wait with check_approval, then collect the value once with collect_release.",
     makesChange: false,
     schema: requestIdentityDetailSchema,
     extra: (p) => ({
@@ -286,7 +286,7 @@ const CORE_TOOL_SPECS: readonly CoreToolSpec[] = [
   {
     name: "collect_release",
     description:
-      "Collect an approved high-tier detail or card using its approval_id from check_approval. A release can be collected once, within 5 minutes of the person approving it. A high-tier detail comes back as its value. A card comes back as JSON with everything a checkout needs: number, securityCode, expiryMonth, expiryYear, cardholderName and billingAddress (cardholderName or billingAddress is null if the person has not saved one). Use it for the one purchase that was approved, and do not store it.",
+      "Collect an approved high-tier detail or card using its approval_id from check_approval. A release can be collected once, within 5 minutes of the person approving it. A document such as a passport or licence comes back as JSON: document, name, issuedBy and each field the person saved (such as passportNumber, surname, givenNames, dateOfBirth, dateOfExpiry). Another protected detail comes back as its value. A card comes back as JSON with everything a checkout needs: number, securityCode, expiryMonth, expiryYear, cardholderName and billingAddress (cardholderName or billingAddress is null if the person has not saved one). Use it for the one purchase that was approved, and do not store it.",
     makesChange: false,
     schema: collectReleaseSchema,
   },

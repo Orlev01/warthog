@@ -19,16 +19,21 @@
 // half-revoked set of agents (constitution: roll back on failure). When the caller
 // passes its own transaction (`tx` — completeAccountReset does, so the work commits with
 // the reset's status change), the statements run on it instead of a new one. This module
-// holds no key and reads no `process.env` (INV-103): the `Db` is its only dependency.
+// holds no key and reads no `process.env` (INV-103): the `Db` is its dependency, with the
+// blob store the vault's protected files live in (docs/adr/vault-details.md).
 
 import { withTransaction } from "../db/index";
 import type { Db } from "../db/index";
 import type { ResetExecutor } from "../auth/account-reset";
 import { lockUserOAuthConnections } from "../oauth/connection-lock";
 import { lockCardBilling } from "../vault/card-billing";
+import { deleteAllProtectedFileBlobs } from "../storage/protected-files";
+import type { BlobStore } from "../storage/blob";
 
-// Build the production ResetExecutor over the db.
-export function createResetExecutor(db: Db): ResetExecutor {
+// Build the production ResetExecutor over the db. `blob` is where protected files' sealed
+// bytes live; the vault erase deletes them before their rows. A composition that only revokes
+// (account deletion) may omit it.
+export function createResetExecutor(db: Db, options: { readonly blob?: BlobStore } = {}): ResetExecutor {
   // Run `fn` on the caller's transaction when given one, otherwise in a new one.
   function inTransaction(tx: Db | undefined, fn: (tx: Db) => Promise<void>): Promise<void> {
     return tx ? fn(tx) : withTransaction(db, fn);
@@ -55,6 +60,10 @@ export function createResetExecutor(db: Db): ResetExecutor {
         await lockCardBilling(tx, userId);
         await tx.query("DELETE FROM cards WHERE user_id = $1", [userId]);
         await tx.query("DELETE FROM card_billing_addresses WHERE user_id = $1", [userId]);
+        // The files kept with protected details go with them: their sealed bytes first (blob
+        // deletes are idempotent, so a retried reset finishes the job), then the rows, which
+        // cascade from the details.
+        if (options.blob) await deleteAllProtectedFileBlobs(tx, options.blob, userId);
         await tx.query("DELETE FROM high_tier_fields WHERE user_id = $1", [userId]);
         await tx.query("DELETE FROM vault_unlock_methods WHERE user_id = $1", [userId]);
         await tx.query("DELETE FROM vault_passkey_envelopes WHERE user_id = $1", [userId]);

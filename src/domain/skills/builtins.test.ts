@@ -23,11 +23,11 @@ test("every Warthog skill has its own key and title, and the house skill comes f
 const PINS: Record<string, [number, string]> = {
   using_warthog: [3, "7285d1d859830276"],
   life_admin_records: [3, "367e9dc59d1f983d"],
-  building_a_profile: [1, "6cac249767c38c87"],
+  building_a_profile: [2, "eae78b5980d56317"],
   weekly_check_in: [1, "a656336f8ea17a92"],
   renewals_switching: [1, "4f6cfe9aa6d824eb"],
   paying: [1, "2c139c1054adb2b4"],
-  filling_in_details: [1, "0bd405bc24df8d2c"],
+  filling_in_details: [2, "d08993deadd43eaa"],
   booking_appointment: [1, "7f71f1a049a63ea0"],
   handing_over: [1, "eacc2533b4ea2b0f"],
   trip_planning: [1, "159f34042780e5da"],

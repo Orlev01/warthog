@@ -214,7 +214,7 @@ test("the owner's report carries the household, roster, shared address, own limi
     await setFollowChoice(db, { householdId: hid, userId: alice.id, follow: true });
     await setSharedAddress(
       db,
-      { householdId: hid, actorId: alice.id, current: "1 Shared St, Sydney", upcoming: "2 New Rd, Perth", movingOn: "2027-01-01" },
+      { householdId: hid, actorId: alice.id, current: "1 Shared St, Sydney" },
       alice.dek,
       { notify: noNotify },
     );
@@ -244,7 +244,6 @@ test("the owner's report carries the household, roster, shared address, own limi
     // The shared address, decrypted (round-trips through the owner's DEK).
     assert.ok(data.sharedAddress, "the shared address is present");
     assert.equal(data.sharedAddress.current, "1 Shared St, Sydney");
-    assert.equal(data.sharedAddress.upcoming, "2 New Rd, Perth");
 
     // The pending ownership transfer.
     assert.ok(data.pendingTransfer, "a pending transfer is present");
@@ -300,7 +299,6 @@ test("a plain member gets the shared household items: roster, shared address, th
 
     assert.ok(data.sharedAddress, "a plain member sees the shared address content");
     assert.equal(data.sharedAddress.current, "7 Family Ave, Auckland", "decrypted under the owner's DEK");
-    assert.equal(data.sharedAddress.upcoming, null, "no upcoming address was set");
 
     assert.ok(data.pendingTransfer, "a member sees the pending transfer");
     assert.equal(data.pendingTransfer.toUserId, bob.id);

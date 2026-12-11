@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-const highTierType = z.enum(["date_of_birth", "passport", "driver_licence", "car_registration", "custom"]);
+import { PROTECTED_DETAIL_TYPES, isIssuer } from "./vault/protected-details";
+
+const highTierType = z.enum(PROTECTED_DETAIL_TYPES);
+// Who issued a protected detail (docs/adr/vault-details.md): optional, so older exports import.
+const issuer = z.string().refine(isIssuer).nullable().optional();
 const label = z.string().min(1).max(200);
 const reference = z.string().min(1).max(200);
 // A card's billing address (docs/adr/card-billing-addresses.md) is one of the person's About you
@@ -24,11 +28,11 @@ const oneBillingMessage = { message: "A card has one billing address, not both k
 // Encrypted values must be complete versioned AES-GCM envelopes, never raw values.
 const ciphertext = z.string().max(100_000).regex(/^v1:[A-Za-z0-9+/]{38,}={0,2}$/);
 export const sealedVaultSchema = z.strictObject({
-  highTierFields: z.array(z.strictObject({ type: highTierType, label, ciphertext })).max(1000),
+  highTierFields: z.array(z.strictObject({ type: highTierType, label, issuer, ciphertext })).max(1000),
   cards: z.array(z.strictObject({ ...cardMetadata, numberCiphertext: ciphertext }).refine(oneBillingReference, oneBillingMessage)).max(1000),
 });
 export const plaintextVaultSchema = z.strictObject({
-  highTierFields: z.array(z.strictObject({ type: highTierType, label, value: z.string().max(50_000) })).max(1000),
+  highTierFields: z.array(z.strictObject({ type: highTierType, label, issuer, value: z.string().max(50_000) })).max(1000),
   cards: z.array(z.strictObject({ ...cardMetadata, number: z.string().regex(/^\d{12,19}$/) }).refine(oneBillingReference, oneBillingMessage)).max(1000),
 });
 export type SealedVault = z.infer<typeof sealedVaultSchema>;

@@ -1,15 +1,13 @@
 // About you suggestions (docs/adr/profile-build.md; migration 0125).
 //
 // A low-tier identity detail an agent SUGGESTS — a preferred name, an email address, a phone
-// number, a postal address (with an optional moving-on date), a language or a time zone — and the
-// person confirms one at a time. A suggestion is NOT an identity field: it lives in its own table,
-// so nothing that lists identity fields (get_context, About you, the per-agent detail toggles,
-// moving) can see it, and no agent reads it until the person accepts it. Accepting saves it as an
+// number, a postal address, a language or a time zone — and the person confirms one at a time. A
+// suggestion is NOT an identity field: it lives in its own table, so nothing that lists identity
+// fields (get_context, About you, the per-agent detail toggles) can see it, and no agent reads it until the person accepts it. Accepting saves it as an
 // identity field (`./identity-fields`) and deletes the suggestion; declining keeps only its match
 // key, so the same suggestion is never made again.
 //
-// The value and its provenance (where the agent says it found it, and an address's moving-on date)
-// are PERSONAL CONTENT, stored only DEK-ENCRYPTED (`../crypto/envelope`): the id is generated up
+// The value and its provenance (where the agent says it found it) are PERSONAL CONTENT, stored only DEK-ENCRYPTED (`../crypto/envelope`): the id is generated up
 // front so each envelope binds to its exact (table, column, row). The match key is an opaque HMAC
 // of the kind and the normalised value under the person's derived Life admin match key
 // (`recordMatchKey`), never a plain hash of the value. The kind, state, suggesting agent id and
@@ -22,7 +20,6 @@
 
 import { randomUUID } from "node:crypto";
 
-import { calendarDate } from "../../domain/life-admin/normalise";
 import { decrypt, encrypt } from "../crypto/envelope";
 import { listIdentityFields, saveIdentityField, type IdentityField, updateIdentityField } from "./identity-fields";
 import { withTransaction, type Db, type Row } from "./index";
@@ -49,13 +46,11 @@ export interface IdentitySuggestionSource {
 }
 
 // What suggestIdentityDetail records. `userId` is the owner (the connection owner's id, never a
-// client value); `agentId` is the suggesting agent's opaque id. `movingOn` (an ISO calendar date)
-// is kept for a postal address only.
+// client value); `agentId` is the suggesting agent's opaque id.
 export interface NewIdentitySuggestion {
   readonly userId: string;
   readonly kind: IdentitySuggestionKind;
   readonly value: string;
-  readonly movingOn?: string | null;
   readonly source: IdentitySuggestionSource;
   readonly agentId: string;
 }
@@ -71,16 +66,15 @@ export interface IdentitySuggestion {
   readonly id: string;
   readonly kind: IdentitySuggestionKind;
   readonly value: string;
-  readonly movingOn: string | null;
   readonly source: IdentitySuggestionSource;
   readonly agentId: string | null;
   readonly createdAt: string;
 }
 
-// The encrypted `meta` envelope's content.
+// The encrypted `meta` envelope's content. (One written before migration 0129 may also hold a
+// postal address's moving date, which is ignored.)
 interface SuggestionMeta {
   readonly source: IdentitySuggestionSource;
-  readonly movingOn?: string;
 }
 
 function isSuggestionKind(kind: unknown): kind is IdentitySuggestionKind {
@@ -118,15 +112,6 @@ function sameDetail(fields: readonly IdentityField[], kind: IdentitySuggestionKi
   return fields.find((field) => field.kind === kind && normaliseDetail(kind, field.value) === normalised);
 }
 
-// The moving-on date kept with a postal address: an exact ISO calendar date, or none.
-function checkedMovingOn(kind: IdentitySuggestionKind, movingOn: string | null | undefined): string | undefined {
-  if (kind !== "postal_address" || movingOn === undefined || movingOn === null) return undefined;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(movingOn) || calendarDate(movingOn) !== movingOn) {
-    throw new Error("identity suggestion: movingOn must be a calendar date (YYYY-MM-DD)");
-  }
-  return movingOn;
-}
-
 // Only the provenance fields that were given, so the envelope holds nothing else.
 function sourceOf(source: IdentitySuggestionSource): IdentitySuggestionSource {
   return {
@@ -158,7 +143,6 @@ export async function suggestIdentityDetail(
   const value = input.value.trim();
   const normalised = normaliseDetail(input.kind, value);
   if (normalised === "" || normalised === "+") throw new Error("identity suggestion: the value is empty");
-  const movingOn = checkedMovingOn(input.kind, input.movingOn);
 
   if (sameDetail(await listIdentityFields(db, input.userId, dek), input.kind, normalised)) {
     return { outcome: "already_saved" };
@@ -166,7 +150,7 @@ export async function suggestIdentityDetail(
 
   const id = randomUUID();
   const matchKey = matchKeyOf(dek, input.kind, normalised);
-  const meta: SuggestionMeta = { source: sourceOf(input.source), ...(movingOn ? { movingOn } : {}) };
+  const meta: SuggestionMeta = { source: sourceOf(input.source) };
   const valueEnvelope = await encrypt(dek, TABLE, VALUE_COLUMN, id, value);
   const metaEnvelope = await encrypt(dek, TABLE, META_COLUMN, id, JSON.stringify(meta));
 
@@ -196,7 +180,6 @@ function toSuggestion(row: Row, value: string, meta: SuggestionMeta): IdentitySu
     id: row.id as string,
     kind: row.kind as IdentitySuggestionKind,
     value,
-    movingOn: meta.movingOn ?? null,
     source: meta.source,
     agentId: (row.source_agent_id as string | null) ?? null,
     createdAt: iso(row.created_at),
@@ -246,8 +229,8 @@ export async function countIdentitySuggestions(db: Db, userId: string): Promise<
   return Number(result.rows[0]?.n ?? 0);
 }
 
-// Accept one of the person's waiting suggestions: it is saved as an identity field (a postal
-// address with its moving-on date) and the suggestion is deleted, together in one transaction
+// Accept one of the person's waiting suggestions: it is saved as an identity field and the
+// suggestion is deleted, together in one transaction
 // (the caller's, or one of its own). When the person has since saved the same detail themselves,
 // that field is returned and nothing is saved twice. Undefined when no waiting suggestion of
 // theirs has that id, so accepting twice (or another person's id) saves nothing.
@@ -272,7 +255,9 @@ export async function acceptIdentitySuggestion(
     const rowId = row.id as string;
     const kind = row.kind as IdentitySuggestionKind;
     const value = await decrypt(dek, TABLE, VALUE_COLUMN, rowId, row.value as string);
-    const meta = await readMeta(dek, rowId, row.meta as string);
+    // Its provenance is opened too, though nothing in it is saved: a row whose envelopes were
+    // tampered with fails here and the delete rolls back.
+    await readMeta(dek, rowId, row.meta as string);
 
     const fields = await listIdentityFields(tx, userId, dek);
     const existing = sameDetail(fields, kind, normaliseDetail(kind, value));
@@ -284,11 +269,7 @@ export async function acceptIdentitySuggestion(
       await updateIdentityField(tx, { id: single.id, userId, value }, dek);
       return { ...single, value };
     }
-    return saveIdentityField(
-      tx,
-      { userId, kind, value, ...(kind === "postal_address" ? { movingOn: meta.movingOn ?? null } : {}) },
-      dek,
-    );
+    return saveIdentityField(tx, { userId, kind, value }, dek);
   };
   return db.inTransaction ? accept(db) : withTransaction(db, accept);
 }

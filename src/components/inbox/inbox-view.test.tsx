@@ -902,6 +902,44 @@ test("a high-tier release posts the decrypted value with no security code", asyn
   assert.deepEqual(result, { ok: true }, "a completed high-tier release reports success");
 });
 
+// Vault details (docs/adr/vault-details.md): a protected document is handed over as its
+// fields, built on the device from the opened value — never its notes — and a document with
+// nothing in it is explained rather than posted.
+test("a protected document is released as its fields, never its notes", async () => {
+  const document = JSON.stringify({ v: 1, fields: { passportNumber: "PA1234567", dateOfExpiry: "2031-04-01" }, notes: "In the safe" });
+  const ctx = setupFlow();
+  PLAINTEXT_FOR["v1:doc"] = document;
+  try {
+    const result = await ctx.flow.release({
+      approvalId: APPROVAL_ID,
+      unlockRequest: UNLOCK_REQUEST,
+      ciphertext: "v1:doc",
+      detail: { type: "passport", issuer: "AU", label: "Passport (Australia)" },
+    });
+    assert.deepEqual(result, { ok: true });
+    assert.deepEqual(JSON.parse(ctx.postCalls[0]!.value), {
+      document: "Passport",
+      name: "Passport (Australia)",
+      issuedBy: "Australia",
+      passportNumber: "PA1234567",
+      dateOfExpiry: "2031-04-01",
+    });
+
+    PLAINTEXT_FOR["v1:empty"] = JSON.stringify({ v: 1, fields: {} });
+    const empty = await ctx.flow.release({
+      approvalId: APPROVAL_ID,
+      unlockRequest: UNLOCK_REQUEST,
+      ciphertext: "v1:empty",
+      detail: { type: "date_of_birth", label: "Date of birth" },
+    });
+    assert.equal(empty.ok, false);
+    assert.equal(ctx.postCalls.length, 1, "nothing empty is posted");
+  } finally {
+    delete PLAINTEXT_FOR["v1:doc"];
+    delete PLAINTEXT_FOR["v1:empty"];
+  }
+});
+
 test("the released value and the security code never touch browser storage or the console", async () => {
   // Install recording stand-ins for browser storage and the console so a leak is caught.
   const g = globalThis as unknown as { localStorage?: Storage; sessionStorage?: Storage };

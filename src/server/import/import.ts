@@ -62,6 +62,7 @@ import { createCustomCategory, restoreDeclined, setBuiltInSetting } from "../db/
 import { appendJournalEntry } from "../db/life-admin-journal";
 import { createImportedEntry } from "../db/imported-history";
 import type { Clock } from "../seams/clock";
+import { effectiveIssuer } from "../../domain/vault/protected-details";
 
 // --- the sections as the export CARRIES them -----------------------------------------
 //
@@ -75,7 +76,8 @@ interface ProfileFieldDoc {
   readonly id?: string;
   readonly kind: string;
   readonly value: string;
-  readonly movingOn?: string | null;
+  // An export made before migration 0129 may also carry a postal address's `movingOn`; it is
+  // ignored (docs/adr/vault-details.md).
 }
 interface ProfileDoc {
   readonly fields?: ProfileFieldDoc[];
@@ -300,7 +302,7 @@ export async function importExportDocument(
     for (const field of profileFields) {
       const saved = await saveIdentityField(
         tx,
-        { userId, kind: field.kind as IdentityFieldKind, value: field.value, movingOn: field.movingOn ?? null },
+        { userId, kind: field.kind as IdentityFieldKind, value: field.value },
         dek,
       );
       if (field.kind === "postal_address" && field.id) {
@@ -315,7 +317,9 @@ export async function importExportDocument(
       if ((!methods.includes("passphrase") && !methods.includes("passkey_prf")) || !methods.includes("recovery")) {
         throw new HttpError(409, "Set up your vault and save its recovery phrase before importing protected details");
       }
-      for (const field of sealed.highTierFields) await saveHighTierField(tx, { ...field, userId });
+      for (const field of sealed.highTierFields) {
+        await saveHighTierField(tx, { ...field, issuer: effectiveIssuer(field.type, field.issuer), userId });
+      }
       // Serialised with the person's card billing changes, like every other billing write.
       if (sealed.cards.length) await lockCardBilling(tx, userId);
       // Each card is re-linked to its billing address under its NEW id: an About you postal

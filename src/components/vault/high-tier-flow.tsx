@@ -11,6 +11,7 @@ import { createVaultKey } from "@/client/vault/key";
 import { createDeviceVault } from "@/client/vault/device-vault";
 import { startVaultAuthentication } from "@/client/vault/prf-ceremony";
 import { sealHighTierDetail, type HighTierFieldType } from "./identity-view";
+import { PROTECTED_DETAILS, encodeProtectedContent } from "@/domain/vault/protected-details";
 import {
   createVaultKeyStep,
   PHRASE_NOT_SAVED_COPY,
@@ -78,11 +79,13 @@ export interface HighTierState {
 }
 
 // The low-tier field a RAISE flow re-seals — its id and current DECRYPTED value (and the
-// human label to carry as the new high-tier field's metadata).
+// human label to carry as the new high-tier field's metadata). Its everyday kind decides the
+// protected type: a date of birth stays a date of birth; anything else is "Something else".
 export interface RaiseField {
   id: string;
   value: string;
   label?: string;
+  kind?: string;
 }
 
 // The passkey PRF assertion the OS prompt returns — the PRF output is base64url in
@@ -165,7 +168,7 @@ const PHRASE_FAILED_COPY =
 
 export function createHighTierFlow(deps: HighTierFlowDeps): HighTierController {
   let state: HighTierState = {
-    type: DEFAULT_TYPE,
+    type: deps.field?.kind === "date_of_birth" ? "date_of_birth" : DEFAULT_TYPE,
     // RAISE mode starts with the existing field's label and value; ADD mode is empty.
     label: deps.field?.label ?? "",
     value: deps.field?.value ?? "",
@@ -204,13 +207,17 @@ export function createHighTierFlow(deps: HighTierFlowDeps): HighTierController {
   }
 
   // Seal the value under the unlocked vault key and submit ONLY the ciphertext + metadata.
+  // The value is kept as the type's one field, in the format every protected detail is
+  // sealed in (docs/adr/vault-details.md).
   async function sealAndSubmit(vaultKey: Uint8Array<ArrayBuffer>): Promise<void> {
     let submission: { type: HighTierFieldType; label: string; ciphertext: string };
     try {
+      const type = state.type as HighTierFieldType;
+      const first = PROTECTED_DETAILS[type].fields[0]!.key;
       submission = await sealHighTierDetail(vaultKey, {
-        type: state.type as HighTierFieldType,
+        type,
         label: state.label,
-        value: state.value,
+        value: encodeProtectedContent(type, null, { fields: { [first]: state.value } }),
       });
     } catch {
       set({ status: "error", error: SETUP_FAILED_COPY });

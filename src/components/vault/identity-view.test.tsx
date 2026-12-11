@@ -52,9 +52,8 @@
 //   IdentityView({ lowTierFields, highTierFields, addingHighTier?,
 //                  saveHighTierField?, raiseFieldToHighTier? }):
 //     • lowTierFields   — the owner's low-tier fields, values DECRYPTED (exactly
-//                         VaultPageData.lowTierFields): { id, userId, kind, value,
-//                         movingOn }. Rendered EDITABLE in place; a postal_address
-//                         carries its moving-on date. Each gets a "Raise to high
+//                         VaultPageData.lowTierFields): { id, userId, kind, value }.
+//                         Rendered EDITABLE in place. Each gets a "Raise to high
 //                         tier" control.
 //     • highTierFields  — the owner's high-tier fields, METADATA ONLY (exactly
 //                         VaultPageData.highTierFields): { id, userId, type, label,
@@ -110,7 +109,6 @@ type LowTierField = {
     | "time_zone"
     | "preference";
   value: string;
-  movingOn: string | null;
 };
 
 type HighTierField = {
@@ -142,29 +140,25 @@ type IdentityViewProps = {
 
 const OWNER = "user-abc";
 
-const NAME: LowTierField = { id: "lf-name", userId: OWNER, kind: "name", value: "Ada Banks", movingOn: null };
+const NAME: LowTierField = { id: "lf-name", userId: OWNER, kind: "name", value: "Ada Banks" };
 const EMAIL: LowTierField = {
   id: "lf-email",
   userId: OWNER,
   kind: "email",
   value: "ada@banksia.example",
-  movingOn: null,
 };
 const PHONE: LowTierField = {
   id: "lf-phone",
   userId: OWNER,
   kind: "phone",
   value: "+61400778899",
-  movingOn: null,
 };
-// A postal address that carries a "moving on" date (a distinctive ISO date that is
-// neither today nor any other fixture value).
+// A postal address (it no longer carries a moving date, docs/adr/vault-details.md).
 const ADDRESS_MOVING: LowTierField = {
   id: "lf-addr",
   userId: OWNER,
   kind: "postal_address",
   value: "12 Banksia Street, Perth",
-  movingOn: "2027-09-15",
 };
 
 const PASSPORT: HighTierField = {
@@ -365,31 +359,33 @@ test("renders each low-tier field as an editable control bearing its current val
 });
 
 // ================================================================================
-// AC1 — a postal address carries its "moving on" date.
+// Vault details (docs/adr/vault-details.md) — a postal address has no moving date, and the
+// fuller everyday kinds render with their own inputs in their own groups.
 // ================================================================================
 
-test("renders a postal address with its moving-on date", () => {
+test("a postal address renders editable, with no moving date", () => {
   const markup = render(base({ lowTierFields: [ADDRESS_MOVING], highTierFields: [] }));
+  assert.ok(editableFields(markup).some((f) => f.value === ADDRESS_MOVING.value));
+  assert.doesNotMatch(markup, /movingOn|Moving date/i);
+});
 
-  // The address value is rendered editable in place.
-  assert.ok(
-    editableFields(markup).some((f) => f.value === ADDRESS_MOVING.value),
-    `the postal address must render editable with its value; editable fields=${JSON.stringify(editableFields(markup))}`,
-  );
-
-  // The moving-on date is shown — as the ISO value of a date control, or as the year
-  // in the visible, human-formatted text — and it is presented as a "moving" date.
-  const movingDateShown =
-    markup.includes("2027-09-15") || /\b2027\b/.test(visibleText(markup));
-  assert.ok(
-    movingDateShown,
-    `the postal address must show its moving-on date (2027-09-15); markup=${markup}`,
-  );
-  assert.match(
-    visibleText(markup),
-    /moving/i,
-    `the moving-on date must be presented as a "moving on" date in words; text="${visibleText(markup)}"`,
-  );
+test("date of birth, sex, height and shoe size are everyday details, each with its own input and group", () => {
+  const fields = [
+    { id: "lf-dob", userId: OWNER, kind: "date_of_birth", value: "1990-05-14" },
+    { id: "lf-sex", userId: OWNER, kind: "sex", value: "Female" },
+    { id: "lf-height", userId: OWNER, kind: "height", value: "168 cm" },
+    { id: "lf-shoe", userId: OWNER, kind: "shoe_size", value: "AU 8" },
+  ] as unknown as LowTierField[];
+  const markup = render({
+    ...base({ lowTierFields: fields, highTierFields: [] }),
+    removeLowTierField: async () => ({ ok: true }),
+  } as IdentityViewProps);
+  assert.deepEqual(groups(markup).map((g) => g.title), ["Personal", "Body and sizes"]);
+  assert.match(markup, /<input[^>]*type="date"[^>]*value="1990-05-14"|<input[^>]*value="1990-05-14"[^>]*type="date"/);
+  assert.match(markup, /<option[^>]*value="Female"[^>]*selected/);
+  assert.match(markup, /<input[^>]*name="amount"[^>]*value="168"|<input[^>]*value="168"[^>]*name="amount"/);
+  assert.ok(editableFields(markup).some((f) => f.value === "AU 8"));
+  assert.equal(liveButtons(markup).filter((n) => /^remove\b/i.test(n)).length, 4, "each everyday detail can be removed");
 });
 
 // ================================================================================
@@ -648,7 +644,6 @@ test("each low-tier field is a named control inside a form with a live Save, and
   for (const form of forms) {
     assert.match(form.inner, /<input\b[^>]*name="value"/, "the value control is named so it can be saved");
   }
-  assert.match(markup, /<input\b[^>]*name="movingOn"/, "the moving-on date is a named control");
   assert.ok(
     liveButtons(markup).filter((n) => /^save\b/i.test(n)).length >= 2,
     `every field has a live Save; live=${JSON.stringify(liveButtons(markup))}`,
@@ -713,8 +708,8 @@ function groups(markup: string): Array<{ title: string; text: string }> {
   return out;
 }
 
-const LANGUAGE: LowTierField = { id: "lf-lang", userId: OWNER, kind: "language", value: "Auslan and English", movingOn: null };
-const PREFERRED: LowTierField = { id: "lf-pref", userId: OWNER, kind: "preferred_name", value: "Addie", movingOn: null };
+const LANGUAGE: LowTierField = { id: "lf-lang", userId: OWNER, kind: "language", value: "Auslan and English" };
+const PREFERRED: LowTierField = { id: "lf-pref", userId: OWNER, kind: "preferred_name", value: "Addie" };
 const REGO: HighTierField = { id: "hf-rego", userId: OWNER, type: "car_registration", label: "Ute rego", tier: "high" };
 const CUSTOM: HighTierField = { id: "hf-custom", userId: OWNER, type: "custom", label: "Medicare number", tier: "high" };
 
@@ -749,7 +744,7 @@ test("protected details are grouped by kind — identity documents, then vehicle
   const found = groups(markup);
   assert.deepEqual(
     found.map((g) => g.title),
-    ["Identity", "Vehicle", "Other"],
+    ["Identity documents", "Vehicle", "Other"],
     `protected details are grouped by kind; groups=${JSON.stringify(found.map((g) => g.title))}`,
   );
   assert.ok(found[0].text.includes("Passport") && found[0].text.includes("Date of birth"), `identity holds passport + birth date; text="${found[0].text}"`);
@@ -769,4 +764,35 @@ test("details are divider rows, never a card per field", () => {
       .filter((cls) => cls.includes("rounded-card") && cls.includes("border") && cls.includes("p-4"));
     assert.equal(boxes.length, 0, `a grouped detail is a divider row, not a card; boxes=${JSON.stringify(boxes)}`);
   }
+});
+
+
+test("a protected document shows what it is, who issued it, its files, and offers Open and Remove — never a value", () => {
+  const licence = { id: "hf-licence", userId: OWNER, type: "driver_licence", label: "Driver licence (NSW)", tier: "high", issuer: "AU-NSW", fileCount: 2 } as unknown as HighTierField;
+  const markup = render({
+    ...base({ lowTierFields: [], highTierFields: [licence] }),
+    removeHighTierField: async () => ({ ok: true }),
+  } as IdentityViewProps);
+  const text = visibleText(markup);
+  assert.match(text, /Driver licence \(NSW\)/);
+  assert.match(text, /2 files/);
+  assert.ok(liveButtons(markup).some((n) => /^open\b/i.test(n)), `Open is offered; live=${JSON.stringify(liveButtons(markup))}`);
+  assert.ok(liveButtons(markup).some((n) => /^remove\b/i.test(n)), `Remove is offered; live=${JSON.stringify(liveButtons(markup))}`);
+  assert.deepEqual(editableFields(markup), [], "nothing about it is editable until it is opened on the device");
+});
+
+test("adding a protected detail offers the documents, who issued it and its own fields, notes and files", () => {
+  const markup = render({ lowTierFields: [], highTierFields: [], addingHighTier: true });
+  for (const type of ["passport", "driver_licence", "medicare_card", "birth_certificate", "visa", "custom"]) {
+    assert.match(markup, new RegExp(`<option value="${type}"`), type);
+  }
+  const text = visibleText(markup);
+  assert.match(text, /Issued by/);
+  assert.match(markup, /<option value="AU" selected/, "a new passport starts as Australian");
+  for (const label of ["Passport number", "Surname", "Given names", "Place of birth", "Expiry date", "Authority"]) {
+    assert.ok(text.includes(label), label);
+  }
+  assert.match(text, /Notes \(just for you\)/);
+  assert.match(markup, /<input[^>]*type="file"/);
+  assert.match(text, /never sent to agents/i);
 });

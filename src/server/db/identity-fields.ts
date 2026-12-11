@@ -1,8 +1,8 @@
 // The low-tier identity aggregate's data access (brief "Identity vault"; design
-// §4.1). Low-tier identity — name, preferred name, email addresses, phone
-// numbers, postal addresses (with an optional "moving on" date), language, time
-// zone and general preferences — is PERSONAL CONTENT shared freely with permitted
-// agents via get_context, so each field's value is stored only DEK-ENCRYPTED
+// §4.1). Low-tier identity — the everyday details About you keeps (names, date of
+// birth, contact details, sizes, preferences and the rest of
+// `src/domain/vault/everyday-details.ts`) — is PERSONAL CONTENT shared freely with
+// permitted agents via get_context, so each field's value is stored only DEK-ENCRYPTED
 // (`../crypto/envelope`, design §4.1): the id is generated up front so the
 // envelope's associated data binds the ciphertext to its exact (table, column,
 // row) — the plaintext never lands in a column. High-tier details live in the
@@ -22,6 +22,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import type { EverydayDetailKind } from "../../domain/vault/everyday-details";
 import { decrypt, encrypt } from "../crypto/envelope";
 import type { Db, Row } from "./index";
 
@@ -30,44 +31,30 @@ import type { Db, Row } from "./index";
 const TABLE = "identity_fields";
 const VALUE_COLUMN = "value";
 
-// The eight low-tier structured field kinds (brief). High-tier details (passport,
-// card, …) are NOT here — they live in the device-held vault.
-export type IdentityFieldKind =
-  | "name"
-  | "preferred_name"
-  | "email"
-  | "phone"
-  | "postal_address"
-  | "language"
-  | "time_zone"
-  | "preference";
+// The low-tier structured field kinds (the store's enum, migration 0129). High-tier
+// details (passport, card, …) are NOT here — they live in the device-held vault.
+export type IdentityFieldKind = EverydayDetailKind;
 
 // What saveIdentityField records: the owner (the session's id, never a client
-// value), which low-tier field this is, its value (stored DEK-encrypted), and the
-// optional "moving on" date a postal address may carry (ISO calendar date,
-// e.g. "2027-03-01"; absent ⇒ null).
+// value), which low-tier field this is, and its value (stored DEK-encrypted).
 export interface NewIdentityField {
   readonly userId: string;
   readonly kind: IdentityFieldKind;
   readonly value: string;
-  readonly movingOn?: string | null;
 }
 
-// A field as handed back to its owner: the generated id, the owner, the kind, the
-// DECRYPTED value, and the moving-on date stored alongside it (or null).
+// A field as handed back to its owner: the generated id, the owner, the kind and the
+// DECRYPTED value.
 export interface IdentityField {
   readonly id: string;
   readonly userId: string;
   readonly kind: IdentityFieldKind;
   readonly value: string;
-  readonly movingOn: Date | string | null;
 }
 
-// The columns a read returns. `moving_on` is cast to text so it round-trips as a
-// stable "YYYY-MM-DD" string regardless of the driver's date handling (a bare
-// `date` comes back as a UTC-midnight Date that would shift a day in a timezone
-// behind UTC); `value` comes back as ciphertext and is decrypted separately.
-const SELECT_COLUMNS = "id, user_id, kind, value, moving_on::text AS moving_on";
+// The columns a read returns; `value` comes back as ciphertext and is decrypted
+// separately.
+const SELECT_COLUMNS = "id, user_id, kind, value";
 
 // Map a raw row (plus its already-decrypted value) to an IdentityField,
 // translating the snake_case columns to the module's camelCase fields.
@@ -77,12 +64,11 @@ function toField(row: Row, value: string): IdentityField {
     userId: row.user_id as string,
     kind: row.kind as IdentityFieldKind,
     value,
-    movingOn: (row.moving_on as string | null) ?? null,
   };
 }
 
 // Save a low-tier identity field for `input.userId`, storing its value
-// DEK-encrypted plus the optional moving-on date. The id is generated up front so
+// DEK-encrypted. The id is generated up front so
 // the value's envelope binds to the row; the returned IdentityField is assembled
 // from the inputs (no dependency on a RETURNING read).
 export async function saveIdentityField(
@@ -91,13 +77,12 @@ export async function saveIdentityField(
   dek: Uint8Array,
 ): Promise<IdentityField> {
   const id = randomUUID();
-  const movingOn = input.movingOn ?? null;
   const envelope = await encrypt(dek, TABLE, VALUE_COLUMN, id, input.value);
 
   await db.query(
-    `INSERT INTO identity_fields (id, user_id, kind, value, moving_on)
-     VALUES ($1, $2, $3, $4, $5::date)`,
-    [id, input.userId, input.kind, envelope, movingOn],
+    `INSERT INTO identity_fields (id, user_id, kind, value)
+     VALUES ($1, $2, $3, $4)`,
+    [id, input.userId, input.kind, envelope],
   );
 
   return {
@@ -105,7 +90,6 @@ export async function saveIdentityField(
     userId: input.userId,
     kind: input.kind,
     value: input.value,
-    movingOn,
   };
 }
 
@@ -131,34 +115,27 @@ export async function listIdentityFields(
 }
 
 // What updateIdentityField changes on one existing field: the row id, the owner (the
-// session's id — the UPDATE is scoped to it, so another person's id matches nothing),
-// the new value (re-encrypted under the owner's DEK) and, for a postal address, the
-// moving-on date. `movingOn` undefined leaves the stored date as it is; null clears it.
+// session's id — the UPDATE is scoped to it, so another person's id matches nothing) and
+// the new value (re-encrypted under the owner's DEK).
 export interface IdentityFieldUpdate {
   readonly id: string;
   readonly userId: string;
   readonly value: string;
-  readonly movingOn?: string | null;
 }
 
 // Re-save one of `input.userId`'s own fields: the new value is encrypted under the
 // owner's `dek` with the envelope bound to the SAME row id, and written in one
-// member-scoped UPDATE together with the moving-on date (when given). Returns false when
-// no row of this person has that id (nothing is changed).
+// member-scoped UPDATE. Returns false when no row of this person has that id (nothing is
+// changed).
 export async function updateIdentityField(
   db: Db,
   input: IdentityFieldUpdate,
   dek: Uint8Array,
 ): Promise<boolean> {
   const envelope = await encrypt(dek, TABLE, VALUE_COLUMN, input.id, input.value);
-  const keepDate = input.movingOn === undefined;
   const result = await db.query(
-    `UPDATE identity_fields
-        SET value = $3,
-            moving_on = CASE WHEN $5::boolean THEN moving_on ELSE $4::date END
-      WHERE id = $1 AND user_id = $2
-      RETURNING id`,
-    [input.id, input.userId, envelope, input.movingOn ?? null, keepDate],
+    `UPDATE identity_fields SET value = $3 WHERE id = $1 AND user_id = $2 RETURNING id`,
+    [input.id, input.userId, envelope],
   );
   return result.rows.length > 0;
 }
