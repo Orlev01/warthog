@@ -1,5 +1,13 @@
 # Warthog comprehensive engineering audit
 
+**Vault details, 11 December:** main `fa5a6f9` runs as `warthog--r48714706947a1`. PR #85 makes
+About you's everyday details far fuller (date of birth, sex, sizes and more), turns protected details
+into one document per type with its issuer and printed fields, adds device-sealed document scans, and
+removes the moving date everywhere. Source/main CI passed. Production probes passed 100/100 before and
+104/104 after. Migration 0129 (100) drops the moving-date columns, so a rollback means fixing forward.
+The base is unchanged; the scan has no non-OS findings, and newly reports a glibc setuid-only
+advisory with no setuid programs in the image. See the [release record](vault-details-release-2026-12-11.md).
+
 **fast-xml-parser security fix, 7 December:** main `5859366` runs as `warthog--r47719388485a1`.
 PR #84 bumps `fast-xml-parser` to 5.12.1 (lockfile only) for CVE-2026-141469, the medium-severity
 XML-validator denial of service reported since the Shop connector release. Source/main CI passed.

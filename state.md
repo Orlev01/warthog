@@ -1,4 +1,40 @@
-# Delivery status — 7 December 2026 (fast-xml-parser security fix)
+# Delivery status — 11 December 2026 (vault details)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`fa5a6f95cef50a679a535842df9766d9d9e5f866` runs as `warthog--r48714706947a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas. Temporary runner cleanup is verified.
+
+- **PR #85:**
+  - **Everyday details:** About you's everyday details cover date of birth, sex, place of birth,
+    nationality, title, pronouns, relationship status, emergency contact, work, height, weight,
+    clothing and shoe sizes, and dietary and accessibility needs. Each has its own input, and each
+    can be removed.
+  - **Protected documents:** a protected detail is one document per type (passport, licence,
+    Medicare and more) with its issuing country or state and every printed field. It is sealed on
+    the device, opens on the device, and is released to agents as JSON.
+  - **Files:** document scans and photos are sealed with the vault key before upload and never
+    released to agents.
+  - **Moving date:** removed everywhere.
+- **Verification:**
+  - Source/main CI passed.
+  - Production probes passed 100/100 before and 104/104 after.
+  - The configuration was unchanged since #84, and the outage lasted about five minutes.
+- **Open:**
+  - A signed-in production browser check: save, open and release a protected document with a file.
+  - A Node base refresh for glibc `deb12u15` (CVE-2026-136270, setuid-only; the image has no setuid
+    programs).
+  - Releasing files to agents (needs a large-value release channel).
+  - Still open from earlier releases:
+    - the real-app more-detail check (#82);
+    - the Shop smoke test (#83);
+    - Dependabot PR #81;
+    - `cross-spawn`, which is Windows-only and unreachable.
+
+Migration 0129 (100 in total). It drops the moving-date columns, so a rollback means fixing forward.
+See the [release record](docs/audit/vault-details-release-2026-12-11.md).
+
+# Earlier delivery status — 7 December 2026 (fast-xml-parser security fix)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
