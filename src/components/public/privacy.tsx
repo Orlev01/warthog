@@ -241,6 +241,17 @@ export function Privacy({ links = RELATIVE_LINKS }: { links?: PublicLinks } = {}
             and checkouts your agent made stay with Shop after you disconnect.
           </p>
         </PublicSection>
+
+        <PublicSection id="awardtool" title="Award flights through AwardTool">
+          <p>
+            If you connect AwardTool, what your agents search for goes to AwardTool under your own
+            AwardTool account: the places, dates, cabins and loyalty programs, and any flight whose
+            seat map they open. AwardTool only looks up award seats, so nothing is booked and no
+            points move through it. We store encrypted access credentials and an account label.
+            Disconnecting AwardTool in Warthog deletes them; your search history stays with
+            AwardTool under its own privacy policy.
+          </p>
+        </PublicSection>
       </PublicPanel>
     </PublicPage>
   );

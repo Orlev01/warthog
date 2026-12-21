@@ -1,0 +1,36 @@
+{
+  "id": "awardtool",
+  "name": "AwardTool",
+  "aliases": [
+    "award tool",
+    "award flights",
+    "award seats",
+    "points and miles",
+    "frequent flyer points"
+  ],
+  "category": "travel",
+  "auth_kind": "provider_mcp",
+  "base_url": "https://connect.awardtool.com/mcp",
+  "auth": {},
+  "provider_mcp": {
+    "tools": [
+      "search_award_routes",
+      "search_award_flights",
+      "get_route_flights",
+      "search_realtime_flights",
+      "get_refresh_results",
+      "get_seat_map",
+      "get_my_account"
+    ],
+    "reads": [
+      "search_award_routes",
+      "search_award_flights",
+      "get_route_flights",
+      "search_realtime_flights",
+      "get_refresh_results",
+      "get_seat_map",
+      "get_my_account"
+    ]
+  },
+  "instructions": "Sign in with your AwardTool account; a free one works, and some searches need AwardTool Pro. Your agents can then search award seats you can book with airline miles and credit card points, see the flights behind a result, check one itinerary live and view a seat map. Looking things up follows your reading setting. AwardTool can't book flights or move points: your agent gives you the airline's own page, and you book or transfer points yourself. Searches count toward AwardTool's daily limit, which resets at midnight Pacific time."
+}
