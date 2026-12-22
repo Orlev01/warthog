@@ -1,4 +1,37 @@
-# Delivery status — 11 December 2026 (vault details)
+# Delivery status — 22 December 2026 (AwardTool connector)
+
+**Live at [warthog.com.au](https://warthog.com.au) (the website) and
+[app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source
+`dd60244a4768f410c9be82553aac24ed039c6e5a` runs as `warthog--r50946631940a1`, with one healthy
+replica, explicit 100% traffic and zero old replicas. Temporary runner cleanup is verified.
+
+- **PR #86:**
+  - **AwardTool:** a signed-in provider-hosted service for award flights with points, reached by
+    any agent through Warthog after one sign-in.
+  - **Reads:** flight search, refreshed results, seat maps, the person's plan and AwardTool's help
+    follow the reading setting.
+  - **Asks each time:** the route search and a route's flights, because AwardTool marks them as not
+    read-only. Live checks always ask.
+  - **Privacy policy:** a new section, "Award flights through AwardTool".
+- **Verification:**
+  - Source/main CI passed.
+  - A live acceptance through Warthog's runtime with the founder's sign-in passed before merge.
+  - Production probes passed 104/104 before and 105/105 after.
+  - The configuration was unchanged since #85, and the outage lasted about five minutes.
+- **Open:**
+  - The AwardTool smoke test: connect it, turn it on for Muse, and have Muse search through `/mcp`.
+  - Asking AwardTool to mark its route search read-only.
+  - Revoking signed-in provider tokens on disconnect.
+  - A Node base refresh for glibc `deb12u15` and shadow `deb12u1`.
+  - Still open from earlier releases:
+    - the vault browser check (#85);
+    - the real-app more-detail check (#82);
+    - the Shop smoke test (#83);
+    - Dependabot PR #81.
+
+No migration (100 in total). See the [release record](docs/audit/awardtool-release-2026-12-22.md).
+
+# Earlier delivery status — 11 December 2026 (vault details)
 
 **Live at [warthog.com.au](https://warthog.com.au) (the website) and
 [app.warthog.com.au](https://app.warthog.com.au) (the app).** Application source

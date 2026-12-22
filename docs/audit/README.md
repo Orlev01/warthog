@@ -1,5 +1,14 @@
 # Warthog comprehensive engineering audit
 
+**AwardTool connector, 22 December:** main `dd60244` runs as `warthog--r50946631940a1`. PR #86 adds
+AwardTool (award flights with points) as a signed-in provider-hosted service any agent reaches through
+Warthog. Flight search, seat maps, the person's plan and help follow the reading setting; the route
+search, a route's flights and live checks ask each time, because AwardTool doesn't mark them read-only.
+Source/main CI passed, and a live acceptance with the founder's sign-in passed before merge. Production
+probes passed 104/104 before and 105/105 after. No migration or configuration change. The base is
+unchanged; the scan has no non-OS findings, and its differences are advisory data against unchanged
+packages. See the [release record](awardtool-release-2026-12-22.md).
+
 **Vault details, 11 December:** main `fa5a6f9` runs as `warthog--r48714706947a1`. PR #85 makes
 About you's everyday details far fuller (date of birth, sex, sizes and more), turns protected details
 into one document per type with its issuer and printed fields, adds device-sealed document scans, and
