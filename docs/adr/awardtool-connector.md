@@ -30,20 +30,35 @@ list it; the Claude directory listing dates from 14 November 2026.
 
 **An `awardtool` catalogue entry** (`catalogue/connectors/awardtool.json`): provider-hosted, signed
 in with the person's own AwardTool account, on the legacy protocol negotiation. Category `travel`
-(the Travel group). The `provider_mcp` block carries an allowlist and declared reads:
+(the Travel group). AwardTool lists eight tools (live, 22 December 2026). Warthog offers all eight,
+through an allowlist, so a tool AwardTool adds later doesn't appear by itself:
 
-| Tool | Class | Why |
-|---|---|---|
-| `search_award_routes` | read | Award seats between places over a date range; the fewest points per cabin, day, route and program. |
-| `search_award_flights` | read | The same search at the level of single flights. |
-| `get_route_flights` | read | The flights behind a result: numbers, times, stops, and each cabin's points, taxes and seats. |
-| `search_realtime_flights`, `get_refresh_results` | read | Check one itinerary live, then collect the result. Uses the daily limit; changes nothing. |
-| `get_seat_map` | read | A flight's live seat map. |
-| `get_my_account` | read | The person's own AwardTool plan and limits, so an agent can tell why a search was refused. |
+| Tool | AwardTool marks it | Declared read | Warthog today |
+|---|---|---|---|
+| `search_award_flights` | read-only | yes | read |
+| `get_refresh_results` | read-only | yes | read |
+| `get_seat_map` | read-only | yes | read |
+| `get_my_account` | read-only | yes | read |
+| `get_awardtool_help` | read-only | yes | read |
+| `search_award_routes` | not read-only | yes | asks each time |
+| `get_route_flights` | not read-only | yes | asks each time |
+| `search_realtime_flights` | not read-only | no | asks each time |
 
-A tool counts as a read only when AwardTool also marks it read-only and not destructive
-([provider MCP decision](provider-mcp-client.md), amendment of 2 December 2026). The allowlist
-means a tool AwardTool adds later doesn't appear by itself.
+None is marked destructive. A tool counts as a read only when AwardTool also marks it read-only
+([provider MCP decision](provider-mcp-client.md), amendment of 2 December 2026).
+
+**Asking for the route search.** `search_award_routes` is AwardTool's main search (one result per
+day, route and program), and `get_route_flights` opens one of its results. Neither changes
+anything that is the person's, but AwardTool marks both as more than reading, probably because they
+spend the account's daily allowance. The founder chose (22 December 2026) to keep the brief's rule
+and ask each time, rather than let the catalogue override AwardTool. Both are declared reads, so
+they become reads as soon as AwardTool marks them read-only and the person reconnects.
+`search_award_flights`, which runs freely, returns the same points, taxes, transfer partners and
+airline booking link for each flight.
+
+**Live checks always ask.** `search_realtime_flights` checks one itinerary live. AwardTool tells
+agents never to run it without the person asking or agreeing, so it is not a declared read and asks
+even if AwardTool later marks it read-only.
 
 **Privacy page.** A new section, "Award flights through AwardTool", covers what goes to AwardTool,
 that nothing is booked through it, and what Warthog keeps.
@@ -60,6 +75,9 @@ Recorded in `docs/audit/awardtool-connector-acceptance-2026-12-22.md`.
 - **Revoking AwardTool's tokens on disconnect.** Disconnect deletes the stored credentials, but
   revokes provider tokens only for `oauth2` services. A signed-in `provider_mcp` service's tokens
   stay valid at the provider until they expire. Nobody holds them once Warthog forgets them. This
-  applies to every signed-in provider service.
+  applies to every signed-in provider service. AwardTool's revoke endpoint also needs a client
+  secret, so a public client couldn't revoke there anyway (`client_secret: Field required`).
+- **Asking AwardTool** to mark `search_award_routes` and `get_route_flights` read-only, if they only
+  read.
 - **Booking.** AwardTool doesn't book. An agent gives the person the airline's own page.
 - **An AwardTool brand mark.**

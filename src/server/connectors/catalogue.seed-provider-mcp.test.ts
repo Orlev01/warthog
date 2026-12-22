@@ -300,12 +300,15 @@ test("Shop connects without sign-in on MCP 2026-07-28; Shopify points at its sto
   assert.deepEqual(withBlock, ["awardtool", "shop"]);
 });
 
-test("AwardTool signs in on the legacy handshake and offers only its checked search tools", () => {
+test("AwardTool signs in on the legacy handshake, offers its eight look-up tools and always asks before a live check", () => {
   const byId = new Map(readProviderMcpFiles(CATALOGUE_DIR).map((f) => [String(f.parsed.id), f.parsed]));
   const awardtool = byId.get("awardtool")!;
   const settings = awardtool.provider_mcp as Record<string, unknown>;
   assert.equal(awardtool.base_url, "https://connect.awardtool.com/mcp");
   assert.equal(settings.sign_in, undefined, "AwardTool needs the person's own sign-in");
   assert.equal(settings.protocol, undefined, "AwardTool keeps the legacy negotiation");
-  assert.deepEqual(settings.reads, settings.tools, "every offered AwardTool tool only looks things up");
+  const tools = settings.tools as string[];
+  assert.equal(tools.length, 8);
+  // A live check runs only when the person agrees (AwardTool's own guidance), so it is never a read.
+  assert.deepEqual(settings.reads, tools.filter((name) => name !== "search_realtime_flights"));
 });
