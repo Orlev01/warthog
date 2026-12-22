@@ -356,7 +356,8 @@ Redaction is a pure module with exhaustive unit tests; the activity writer and t
   connects without sign-in (`sign_in: "none"`, no stored credential) and allowlists the provider's
   tools (`tools`) ([ADR](../adr/provider-mcp-client.md), amendment of 2 December 2026). Shop
   ([ADR](../adr/shop-connector.md)) is the first such entry; paying happens on the shop's own page
-  with a released card.
+  with a released card. AwardTool ([ADR](../adr/awardtool-connector.md)) is the first signed-in
+  entry with an allowlist and declared reads.
 - **Curated tools** (declared reads/changes + reversal + "sends a message" flag): Gmail (search, read,
   draft, send), Google Calendar (list, create↔delete, update), Google Drive (search, read text,
   metadata), Outlook mail (search, read, draft, send), Outlook calendar, OneDrive (search, read), plus

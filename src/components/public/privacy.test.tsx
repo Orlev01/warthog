@@ -346,3 +346,11 @@ test("the Shop section says what goes to Shopify and the shop, that nothing is s
   assert.match(markup, /Warthog keeps no Shop credentials/);
   assert.match(markup, /You pay on the shop&#x27;s own checkout page/);
 });
+
+test("the AwardTool section says what goes to AwardTool, that nothing is booked, and what Warthog keeps", () => {
+  const markup = renderToStaticMarkup(<Privacy />).replace(/\s+/g, " ");
+  assert.match(markup, /id="awardtool"/);
+  assert.match(markup, /the places, dates, cabins and loyalty programs/);
+  assert.match(markup, /nothing is booked and no points move through it/);
+  assert.match(markup, /We store encrypted access credentials and an account label/);
+});
